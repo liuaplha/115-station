@@ -8,7 +8,7 @@
 
 *115 cloud drive → STRM for Emby & Jellyfin, with 302 direct-link playback, auto organize, TMDB scraping and subscriptions.*
 
-[![Docker](https://img.shields.io/badge/ghcr.io-115--station-2496ED?logo=docker&logoColor=white)](https://github.com/pancras-loe/115-station/pkgs/container/115-station)
+[![Docker](https://img.shields.io/badge/ghcr.io-115--station-2496ED?logo=docker&logoColor=white)](https://github.com/liuaplha/115-station/pkgs/container/115-station)
 ![Platform](https://img.shields.io/badge/platform-amd64%20%7C%20arm64-555)
 ![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)
 ![Vue](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)
@@ -77,12 +77,12 @@ TMDB 榜单当首页，选一部片，观影 / 盘搜 / 木咖 / RE0 / 癫影 / 
 
 ## 🚀 部署
 
-镜像 `ghcr.io/pancras-loe/115-station`，支持 amd64 / arm64。新建目录，写入 `docker-compose.yml`：
+镜像 `ghcr.io/liuaplha/115-station`，支持 amd64 / arm64。新建目录，写入 `docker-compose.yml`：
 
 ```yaml
 services:
   station:
-    image: ghcr.io/pancras-loe/115-station:latest
+    image: ghcr.io/liuaplha/115-station:latest
     container_name: 115-station
     restart: unless-stopped
     stop_grace_period: 20s    # SIGTERM 后需要几秒收尾，别直接杀
@@ -106,7 +106,8 @@ docker compose up -d
 
 打开 `http://<服务器IP>:6060` 登录，总览顶部的**上手清单**会一步步带你：登录 115 → 建媒体库 → 全量同步 → 接 Emby（客户端走 6086 端口）→ 整理第一部片。
 
-**更新**：「系统配置 → 版本更新」点「立即更新」或给机器人发 `/update`，不需要挂 Docker socket；也可以 `docker compose pull && docker compose up -d`。
+**更新此 Fork**：执行 `docker compose pull && docker compose up -d`。应用内更新和机器人 `/update` 仍指向上游，使用它们可能覆盖自定义功能。
+[自动构建](https://github.com/liuaplha/115-station/actions/workflows/docker.yml) 在 master 推送并通过检查后发布 `latest`，也可用 `sha-完整提交号` 固定版本。如果镜像是私有的，请先用具有读取权限的账号登录 `ghcr.io`。
 
 <details>
 <summary>注意事项</summary>
