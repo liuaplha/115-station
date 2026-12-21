@@ -77,19 +77,38 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      # 正式标签沿用指定版本；普通构建使用提交日期和工作流序号，避免无标签时显示提交号。
+      # 正式标签沿用指定版本；master 按北京时间和当天已有正式标签递增。
       - name: Compute version
         id: version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            version="$GITHUB_REF_NAME"
-          else
-            day=$(TZ=Asia/Shanghai date -d "@$(git show -s --format=%ct HEAD)" +%y.%-m.%-d)
-            version="v$day-$GITHUB_RUN_NUMBER"
-          fi
-          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=${version#v}" >> "$GITHUB_OUTPUT"
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process')
+          const { appendFileSync } = require('node:fs')
+          const env = process.env
+          const day = new Date().toLocaleDateString('zh-CN', {
+            timeZone: 'Asia/Shanghai', year: '2-digit', month: 'numeric', day: 'numeric'
+          }).replaceAll('/', '.')
+          let version = env.GITHUB_REF_NAME
+          if (env.GITHUB_REF === 'refs/heads/master') {
+            const prefix = 'v' + day
+            const refs = execFileSync('git', ['ls-remote', '--tags', '--refs', 'origin', prefix, prefix + '-*'], {encoding:'utf8'})
+            let max = 0
+            for (const line of refs.trim().split('\n')) {
+              if (!line) continue
+              const [sha, ref] = line.split('\t')
+              const tag = ref.slice('refs/tags/'.length)
+              const suffix = tag === prefix ? '1' : tag.slice(prefix.length + 1)
+              if (!/^\d+$/.test(suffix)) continue
+              max = Math.max(max, Number(suffix))
+              if (sha === env.GITHUB_SHA) version = tag
+            }
+            if (version === 'master') version = prefix + '-' + (max + 1)
+          } else if (!env.GITHUB_REF.startsWith('refs/tags/v')) {
+            version = 'v' + day + '-dev' + env.GITHUB_RUN_NUMBER
+          }
+          appendFileSync(env.GITHUB_ENV, 'APP_VERSION=' + version + '\n')
+          appendFileSync(env.GITHUB_OUTPUT, 'version=' + version + '\ntag=' + version.slice(1) + '\n')
+          NODE
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -116,7 +135,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ env.OWNER_LC }}/${{ env.IMAGE_NAME }}
-          flavor: latest=false
+          flavor: latest=${{ github.ref == 'refs/heads/master' }}
           tags: |
             type=raw,value=${{ steps.version.outputs.tag }}
 
@@ -153,11 +172,11 @@ jobs:
           echo "docker pull $image:${APP_VERSION#v}" >> "$GITHUB_STEP_SUMMARY"
           echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
 
-  # master 自动发版，手动构建不创建 Release。
+  # master 自动发版，手动发布也记录标签，避免下次重用版本号。
   release:
     runs-on: ubuntu-latest
     needs: docker
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.ref == 'refs/heads/master' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     permissions:
       contents: write
     steps:
