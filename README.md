@@ -106,7 +106,7 @@ docker compose up -d
 
 打开 `http://<服务器IP>:6060` 登录，总览顶部的**上手清单**会一步步带你：登录 115 → 建媒体库 → 全量同步 → 接 Emby（客户端走 6086 端口）→ 整理第一部片。
 
-**更新此 Fork**：执行 `docker compose pull && docker compose up -d`。应用内更新和机器人 `/update` 仍指向上游，使用它们可能覆盖自定义功能。
+**更新此 Fork**：执行 `docker compose pull && docker compose up -d`。旧镜像首次升级请使用上述命令。切换后可通过应用内更新或机器人 `/update` 获取本仓库的正式版。
 [自动构建](https://github.com/liuaplha/115-station/actions/workflows/docker.yml) 在 master 推送并通过检查后发布 `latest`，也可用 `sha-完整提交号` 固定版本。如果镜像是私有的，请先用具有读取权限的账号登录 `ghcr.io`。
 
 <details>

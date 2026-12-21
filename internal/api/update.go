@@ -30,7 +30,7 @@ import (
 // 新版本以 GitHub Releases 的 latest 为准（打 v* tag 时 CI 自动建 Release，预发布不算）。
 
 // updateRepo 检测更新看的仓库
-const updateRepo = "pancras-loe/115-station"
+const updateRepo = "liuaplha/115-station"
 
 const (
 	updateSettingKey  = "update"          // {check, notify}

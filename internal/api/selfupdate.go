@@ -41,7 +41,7 @@ import (
 // 仓库与镜像名写死：后台就算被攻破，能做的也只是「更新到官方最新版」。
 
 const (
-	updateImage       = updateRepo // ghcr.io/pancras-loe/115-station
+	updateImage       = updateRepo // ghcr.io/liuaplha/115-station
 	stagedDirName     = "app"
 	stagedStateFile   = "state.json"
 	stagedBinName     = "115-station"
