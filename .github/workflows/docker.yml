@@ -121,6 +121,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -133,6 +134,21 @@ jobs:
             APP_VERSION=${{ env.APP_VERSION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify published platforms
+        if: env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="ghcr.io/$OWNER_LC/$IMAGE_NAME"
+          docker buildx imagetools inspect "$image@$DIGEST" --raw > "$RUNNER_TEMP/manifest.json"
+          for arch in amd64 arm64; do
+            jq -e --arg arch "$arch" 'any(.manifests[].platform; .os == "linux" and .architecture == $arch)' "$RUNNER_TEMP/manifest.json"
+          done
+          echo "已验证 linux/amd64 和 linux/arm64 镜像" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`sh" >> "$GITHUB_STEP_SUMMARY"
+          echo "docker pull $image:sha-$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
 
   # 打 v* tag 时建 GitHub Release（更新说明按上一个 tag 以来的提交标题生成）。
   # 界面的更新检测读的就是 releases/latest，所以发版 = 推一个 tag，不用再去网页上手点。
