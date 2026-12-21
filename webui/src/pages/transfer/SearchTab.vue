@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import MediaTypeChip from '@/components/MediaTypeChip.vue'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import HButton from '@/components/hero/HButton.vue'
 import { ArrowLeft, BellPlus, BellRing, Check, SlidersHorizontal, Star } from '@lucide/vue'
@@ -22,6 +22,7 @@ import { useTransferSources } from '@/composables/transferSources'
 import { parseLinks, pendingLinkText } from '@/composables/transferLinks'
 import { useFeedback } from '@/composables/useFeedback'
 
+const props = defineProps<{ compact?: boolean }>()
 const router = useRouter()
 const { message } = useFeedback()
 const { state: srcState } = useTransferSources()
@@ -33,6 +34,7 @@ const busy = ref(false)
 const looksLikeLink = computed(() => parseLinks(input.value).length > 0)
 
 function go() {
+  if (busy.value) return
   const raw = input.value.trim()
   if (!raw) {
     message.warning('输入片名或 TMDB ID')
@@ -48,7 +50,7 @@ function go() {
 function toLinkTab() {
   pendingLinkText.value = input.value
   input.value = ''
-  router.push({ query: { tab: 'link' } })
+  router.push({ name: 'media-transfer', query: { tab: 'link' } })
 }
 
 // ---- TMDB 选片 ----
@@ -98,6 +100,9 @@ function pick(c: TmdbCandidate, origin: 'pick' | 'idle' = 'pick') {
 // ---- 订阅：选定影片后可以直接订阅，订阅过的显示进度、点了在原地打开详情抽屉 ----
 // 订阅过没有直接看页面上那份订阅列表：抽屉里取消订阅、改状态都会刷新它，这里跟着变
 const subs = useSubscriptions()
+onMounted(() => {
+  if (props.compact) void subs.load()
+})
 const sub = computed(() => {
   const c = selected.value?.cand
   return c ? subs.findSub(c.id, c.media_type) : null
@@ -148,7 +153,7 @@ const selOwned = computed(() => {
   <div class="stack">
     <!-- 发现首页时搜索框嵌在横幅里，其余时候单独一行；同一个 v-model，切过去输入不丢 -->
     <SearchBar
-      v-if="stage !== 'idle' || browse"
+      v-if="compact || stage !== 'idle' || browse"
       v-model="input"
       :busy="busy"
       :looks-like-link="looksLikeLink"
@@ -160,7 +165,7 @@ const selOwned = computed(() => {
     />
 
     <!-- 发现页用 v-show 保活：点进一部再「换一部」回来，滑到的位置、翻到的页数还在 -->
-    <div v-show="stage === 'idle'">
+    <div v-if="!compact" v-show="stage === 'idle'">
       <DiscoverHome v-show="!browse" @pick="(c) => pick(c, 'idle')" @browse="(k) => (browse = k)">
         <template #search>
           <SearchBar
@@ -183,7 +188,7 @@ const selOwned = computed(() => {
     </div>
 
     <SectionCard v-if="stage === 'pick'" title="选择影片" hint="先在 TMDB 定下是哪一部，再拿规范片名去各站搜">
-      <template #extra>
+      <template v-if="!compact" #extra>
         <HButton variant="ghost" size="sm" @click="toDiscover">返回发现</HButton>
       </template>
       <CandidateGrid :items="cands" :owned="owned" :loading="busy" :hint="candHint" @pick="pick" @skip="skipTmdb" />

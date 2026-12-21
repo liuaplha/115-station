@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { LogOut, Menu, ScrollText, UserRound } from '@lucide/vue'
+import { LogOut, Menu, Search, ScrollText, UserRound } from '@lucide/vue'
+import HModal from '@/components/hero/HModal.vue'
+import SearchTab from '@/pages/transfer/SearchTab.vue'
+import SubDetailHost from '@/components/subscribe/SubDetailHost.vue'
 import AppSidebar from './AppSidebar.vue'
 import MobileTabBar from './MobileTabBar.vue'
 import AppBackdrop from './AppBackdrop.vue'
@@ -21,7 +24,20 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
+const searchOpen = ref(false)
+const stopSearchNavigation = router.afterEach((to, from, failure) => {
+  // 订阅详情会同步 sub 参数，关掉详情后仍留在搜索结果。
+  if (to.name === 'media-transfer' && from.name === to.name && to.query.sub !== from.query.sub && to.query.tab === from.query.tab) return
+  if (!failure || to.fullPath === from.fullPath) searchOpen.value = false
+})
+onUnmounted(stopSearchNavigation)
+
 const drawerOpen = ref(false)
+const editingTabs = ref(false)
+function editTabs() {
+  drawerOpen.value = false
+  editingTabs.value = true
+}
 
 // 侧栏 / 底栏「任务中心」上的待确认角标：进站拉一次，产生或处理整理记录的任务跑完再拉。
 // 定时整理也是队列任务，所以后台识别出新的待确认条目同样能刷到
@@ -106,7 +122,7 @@ function onAccount(key: string) {
 
     <!-- 移动端抽屉 -->
     <HDrawer v-model:show="drawerOpen" width="252px" title="导航菜单">
-      <AppSidebar :version="version" @navigate="drawerOpen = false" />
+      <AppSidebar :version="version" @edit-tabs="editTabs" @navigate="drawerOpen = false" />
     </HDrawer>
 
     <div class="main" :class="{ 'is-immersive': immersive }">
@@ -121,6 +137,11 @@ function onAccount(key: string) {
         </div>
 
         <div class="actions">
+          <HTooltip content="搜索电影、剧集" side="bottom">
+            <HButton variant="ghost" icon-only aria-label="搜索电影、剧集" @click="searchOpen = true">
+              <Search :size="19" />
+            </HButton>
+          </HTooltip>
           <TaskQueuePanel />
 
           <HTooltip content="实时日志" side="bottom">
@@ -149,8 +170,13 @@ function onAccount(key: string) {
       </main>
     </div>
 
+    <HModal v-model:show="searchOpen" title="搜索电影、剧集" width="960px">
+      <SearchTab compact />
+    </HModal>
+    <SubDetailHost />
+
     <!-- 手机底部导航（≤720px 显示），「更多」打开同一个侧栏抽屉 -->
-    <MobileTabBar class="tabbar-mobile" @more="drawerOpen = true" />
+    <MobileTabBar v-model:editing="editingTabs" class="tabbar-mobile" @more="drawerOpen = true" />
   </div>
 </template>
 
@@ -315,7 +341,7 @@ html.has-wall .layout {
   }
 }
 
-/* 手机：导航交给底栏，顶栏只留标题和两个图标按钮 */
+/* 手机：导航交给底栏，顶栏只留标题和图标按钮 */
 @media (max-width: 720px) {
   .menu-btn {
     display: none;

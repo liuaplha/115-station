@@ -1,14 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import HTabs from '@/components/hero/HTabs.vue'
-import SubDetail from '@/components/subscribe/SubDetail.vue'
-import SubscribeDialog from '@/components/subscribe/SubscribeDialog.vue'
 import SearchTab from './transfer/SearchTab.vue'
 import SubsTab from './transfer/SubsTab.vue'
 import LinkTab from './transfer/LinkTab.vue'
 import SettingsTab from './transfer/SettingsTab.vue'
-import type { Subscription } from '@/api/subscribe'
 import { useSubscriptions } from '@/composables/subscriptions'
 import { useTabQuery } from '@/composables/useTabQuery'
 import { useQueueStore } from '@/stores/queue'
@@ -71,25 +68,6 @@ onBeforeUnmount(() => {
   leaving = true
   subs.detailOpen.value = false
 })
-
-const editing = ref<Subscription | null>(null)
-const editOpen = ref(false)
-function onEdit(s: Subscription) {
-  editing.value = s
-  editOpen.value = true
-}
-function onSaved() {
-  void subs.load()
-  if (subs.detailOpen.value) {
-    // 让抽屉自己的 watch 重新拉：关一下再开会闪
-    const id = subs.detailId.value
-    subs.detailId.value = null
-    setTimeout(() => (subs.detailId.value = id), 0)
-  }
-}
-function onRemoved(id: number) {
-  subs.rows.value = subs.rows.value.filter((r) => r.id !== id)
-}
 </script>
 
 <template>
@@ -101,14 +79,5 @@ function onRemoved(id: number) {
     <LinkTab v-if="tab === 'link'" />
     <SettingsTab v-if="tab === 'sources'" part="sources" />
     <SettingsTab v-if="tab === 'subset'" part="subs" />
-
-    <SubDetail
-      v-model:show="subs.detailOpen.value"
-      :sub-id="subs.detailId.value"
-      @edit="onEdit"
-      @changed="subs.load()"
-      @removed="onRemoved"
-    />
-    <SubscribeDialog v-model:show="editOpen" :edit="editing" @saved="onSaved" />
   </div>
 </template>

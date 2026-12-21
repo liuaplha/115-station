@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { Pin, PinOff } from '@lucide/vue'
+import { Pin, PinOff, SlidersHorizontal } from '@lucide/vue'
 import { navItems } from './navItems'
 import { recordStats } from '@/stores/recordStats'
 import { hasUpdate, updateStatus } from '@/stores/update'
@@ -16,7 +16,7 @@ import BrandMark from '@/components/BrandMark.vue'
  * 抽屉里（平板 / 手机「更多」）永远是完整形态，不传 docked。
  */
 const props = defineProps<{ version?: string; docked?: boolean; pinned?: boolean }>()
-const emit = defineEmits<{ navigate: []; 'toggle-pin': [] }>()
+const emit = defineEmits<{ navigate: []; editTabs: []; 'toggle-pin': [] }>()
 const route = useRoute()
 
 // 展开状态由脚本判定而不是 CSS :hover：取消固定时鼠标正停在图钉上，
@@ -80,6 +80,10 @@ const shownItems = computed(() => navItems.filter((i) => i.feature !== 'shareStr
     </div>
 
     <nav class="nav">
+      <button v-if="!docked" type="button" class="nav-item edit-tabs" @click="emit('editTabs')">
+        <span class="nav-icon-wrap"><SlidersHorizontal :size="18" /></span>
+        自定义底部导航
+      </button>
       <template v-for="item in shownItems" :key="item.name">
         <div v-if="item.group" class="nav-group">
           <span class="fade">{{ item.group }}</span>
@@ -424,5 +428,18 @@ html.has-wall .sidebar.is-docked {
 .pin-btn:hover {
   background: var(--default);
   color: var(--foreground);
+}
+.edit-tabs {
+  display: none;
+}
+@media (max-width: 720px) {
+  .edit-tabs {
+    display: flex;
+    width: 100%;
+    background: var(--accent-soft);
+    color: var(--accent-soft-foreground);
+    border: 0;
+    cursor: pointer;
+  }
 }
 </style>
