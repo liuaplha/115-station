@@ -32,6 +32,25 @@ func TestGySeasonOptions(t *testing.T) {
 	}
 }
 
+const signalRawPage = `<script>_obj.d={"title":"信号","dir":"tv","xle":{"u":["pel8","P4W2"],"t":["1. 信号","2. 第二个信号"],"s":["1",""]},"id":"pel8"};_obj.cblist={"t":["第二个信号","秘密森林"],"u":["P4W2","Rapr"]};_BT.PC.HTML('content');</script>`
+
+func TestGyRawSeasonOptions(t *testing.T) {
+	current := gyTitle{ID: "pel8", D: "tv"}
+	got := gySeasonOptions(signalRawPage, current)
+	if len(got) != 2 || got["pel8"] != "S01" || got["P4W2"] != "S02" {
+		t.Fatal(got)
+	}
+	for _, page := range []string{
+		`_obj.d={"xle":{"u":["pel8","b"],"t":["1. A"]}};`,
+		`_obj.d={"xle":{"u":["pel8","../b"],"t":["1. A","2. B"]}};`,
+		`_obj.d={"id":"other","xle":{"u":["pel8","b"],"t":["1. A","2. B"]}};`,
+	} {
+		if got := gySeasonOptions(page, current); got != nil {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestGyLinkedSearch(t *testing.T) {
 	newTestDB(t, "linkedgy.db")
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +58,7 @@ func TestGyLinkedSearch(t *testing.T) {
 		case "/search":
 			io.WriteString(w, `<script>_obj.search={"l":{"title":["信号"],"year":[2016],"d":["tv"],"i":["pel8"]}};</script>`)
 		case "/tv/pel8":
-			io.WriteString(w, signalPage)
+			io.WriteString(w, signalRawPage)
 		case "/res/downurl/tv/pel8":
 			io.WriteString(w, `{"code":200,"panlist":{"name":["信号"],"url":["https://115cdn.com/s/first"]}}`)
 		case "/res/downurl/tv/P4W2":
