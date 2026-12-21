@@ -95,6 +95,7 @@ type ResourceItem struct {
 	Points *int `json:"points,omitempty"` // RE0 解锁要花的积分
 	Owned  bool `json:"owned,omitempty"`  // RE0 已经解锁过（再解锁不扣积分）
 
+	gySeason string  // 观影详情页明确关联的季，续季可能改名
 	Tags     resTags `json:"tags"`
 	Relevant bool    `json:"relevant"`
 	// Rank 命中洗版策略第几条优先级规则（0 最优），-1 表示没有命中任何一条
@@ -217,6 +218,19 @@ func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 	out := gyDetailItems(d)
 	if q.multiSeason {
 		var extra []seasonEntry
+		page, pageErr := gyGet("/" + t.D + "/" + url.PathEscape(t.ID))
+		if pageErr != nil {
+			note += "，季数列表读取失败，已按片名匹配"
+		}
+		seasons := gySeasonOptions(page, *t)
+		for i := range out {
+			out[i].gySeason = seasons[t.ID]
+		}
+		for id := range seasons {
+			if id != t.ID {
+				list = append(list, gyTitle{D: t.D, ID: id})
+			}
+		}
 		for _, candidate := range list {
 			if candidate.D != t.D || candidate.ID == t.ID {
 				continue
@@ -226,10 +240,14 @@ func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 				if err != nil {
 					return nil, err
 				}
-				return gyDetailItems(detail), nil
+				items := gyDetailItems(detail)
+				for i := range items {
+					items[i].gySeason = seasons[candidate.ID]
+				}
+				return items, nil
 			}})
 		}
-		out, note = mergeSeasonEntries(q, t.Title, out, note, extra)
+		out, note = mergeSeasonEntries(q, t.Title, out, note, extra, seasons)
 	}
 	if len(out) == 0 {
 		note += "，暂无资源"
@@ -325,7 +343,7 @@ func mukakuResSearch(h *Handler, q resQuery) (resResult, error) {
 			}
 			extra = append(extra, seasonEntry{strconv.FormatInt(candidate.ID, 10), candidate.Title, candidate.Years, func() ([]ResourceItem, error) { return mukakuItemsFor(candidate.ID) }})
 		}
-		out, note = mergeSeasonEntries(q, v.Title, out, note, extra)
+		out, note = mergeSeasonEntries(q, v.Title, out, note, extra, nil)
 	}
 	if len(out) == 0 {
 		note += "，没有读到资源（站方仅对 VIP 开放资源列表，确认 Token 仍有效）"
@@ -788,7 +806,10 @@ func resNormalize(q resQuery, items []ResourceItem) []ResourceItem {
 			}
 			it.SizeBytes = resParseSize(it.Size)
 		}
-		it.Relevant = resByTmdb(it.Source) || resRelevant(q, it.Title) // RE0 / 癫影本来就是按 TMDB 条目查的
+		if it.gySeason != "" && !strings.Contains(it.Tags.Season, "-") {
+			it.Tags.Season = it.gySeason
+		}
+		it.Relevant = it.gySeason != "" || resByTmdb(it.Source) || resRelevant(q, it.Title) // RE0 / 癫影本来就是按 TMDB 条目查的
 		it.Rank = resWashRank(q.Type, it.Title)
 		out = append(out, it)
 	}
@@ -1639,7 +1660,7 @@ func entrySeason(q resQuery, title string) string {
 }
 
 // 只扩展网页手动找资源。站点按季收录时，续季年份通常与首播年不同。
-func mergeSeasonEntries(q resQuery, primary string, out []ResourceItem, note string, entries []seasonEntry) ([]ResourceItem, string) {
+func mergeSeasonEntries(q resQuery, primary string, out []ResourceItem, note string, entries []seasonEntry, linked map[string]string) ([]ResourceItem, string) {
 	seen := map[string]bool{}
 	ids := map[string]bool{}
 	add := func(items []ResourceItem, season string) {
@@ -1660,10 +1681,14 @@ func mergeSeasonEntries(q resQuery, primary string, out []ResourceItem, note str
 	failures := 0
 	for _, e := range entries {
 		season := entrySeason(q, e.title)
+		known := linked[e.id] != ""
+		if known {
+			season = linked[e.id]
+		}
 		if season == "" || ids[e.id] || e.id == "" {
 			continue
 		}
-		if len(e.year) >= 4 && len(q.Year) == 4 && e.year[:4] < q.Year {
+		if !known && len(e.year) >= 4 && len(q.Year) == 4 && e.year[:4] < q.Year {
 			continue
 		}
 		ids[e.id] = true

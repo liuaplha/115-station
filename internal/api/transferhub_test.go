@@ -381,7 +381,7 @@ func TestMergeSeasonEntries(t *testing.T) {
 	load := func() ([]ResourceItem, error) { calls++; return []ResourceItem{{URL: "a"}, {URL: "b"}}, nil }
 	out, _ := mergeSeasonEntries(q, "测试剧 第一季", []ResourceItem{{URL: "a"}}, "", []seasonEntry{
 		{"2", "测试剧 第二季", "2024", load}, {"2", "测试剧 第二季", "2024", load}, {"3", "测试剧外传 第二季", "2024", load}, {"4", "测试剧 第三季", "2008", load},
-	})
+	}, nil)
 	if calls != 1 || len(out) != 2 || out[0].Tags.Season != "S01" || out[1].Tags.Season != "S02" || entrySeason(q, "Example Season 3") != "S03" {
 		t.Fatalf("%d %+v", calls, out)
 	}

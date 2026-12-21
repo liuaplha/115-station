@@ -1,0 +1,67 @@
+package api
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+const signalPage = `<select id="season" onchange="s_f(this,'tv')" style="width: 76px;"><option selected="" value="pel8">1. 信号</option><option value="P4W2">2. 第二个信号</option></select>`
+
+func TestGySeasonOptions(t *testing.T) {
+	current := gyTitle{D: "tv", ID: "pel8", Title: "信号"}
+	page := signalPage
+	linked := gySeasonOptions(page, current)
+	if len(linked) != 2 || linked["pel8"] != "S01" || linked["P4W2"] != "S02" {
+		t.Fatal(linked)
+	}
+	calls := 0
+	load := func() ([]ResourceItem, error) {
+		calls++
+		return []ResourceItem{{URL: "second", gySeason: linked["P4W2"], Title: "Renamed.COMPLETE"}}, nil
+	}
+	q := resQuery{Type: "tv", TmdbID: 1, Title: "信号", Year: "2016"}
+	out, _ := mergeSeasonEntries(q, "信号", nil, "", []seasonEntry{{"P4W2", "第二个信号", "2026", load}, {"P4W2", "", "", load}}, linked)
+	if calls != 1 || len(out) != 1 || out[0].Tags.Season != "S02" {
+		t.Fatal(out)
+	}
+	if gySeasonOptions("", current) != nil || gySeasonOptions(page, gyTitle{D: "tv", ID: "other"}) != nil {
+		t.Fatal("不应匹配其他剧")
+	}
+}
+
+func TestGyLinkedSearch(t *testing.T) {
+	newTestDB(t, "linkedgy.db")
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			io.WriteString(w, `<script>_obj.search={"l":{"title":["信号"],"year":[2016],"d":["tv"],"i":["pel8"]}};</script>`)
+		case "/tv/pel8":
+			io.WriteString(w, signalPage)
+		case "/res/downurl/tv/pel8":
+			io.WriteString(w, `{"code":200,"panlist":{"name":["信号"],"url":["https://115cdn.com/s/first"]}}`)
+		case "/res/downurl/tv/P4W2":
+			io.WriteString(w, `{"code":200,"panlist":{"name":["Renamed.COMPLETE"],"url":["https://115cdn.com/s/second"]}}`)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer site.Close()
+	gyCfgMu.Lock()
+	old, at := gyCfgV, gyCfgAt
+	gyCfgV, gyCfgAt = &gyCfg{BaseURL: site.URL}, time.Now()
+	gyCfgMu.Unlock()
+	defer func() { gyCfgMu.Lock(); gyCfgV, gyCfgAt = old, at; gyCfgMu.Unlock() }()
+	q := resQuery{Type: "tv", TmdbID: 1, Title: "信号", Year: "2016", multiSeason: true}
+	r, err := gyResSearch(nil, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := resNormalize(q, r.Items)
+	if len(items) != 2 || items[0].Tags.Season != "S01" || items[1].Tags.Season != "S02" || !items[1].Relevant {
+		t.Fatalf("%s %+v", r.Note, items)
+	}
+}
