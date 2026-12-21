@@ -18,7 +18,8 @@ import (
 // 形态参考 MoviePilot 的「推荐」（app/chain/recommend.py 的 tmdb_trending / tmdb_movies / tmdb_tvs，
 // 只看思路）：几个固定榜单铺成海报墙，点一部就进选片后的找资源流程。
 //
-// 只接 TMDB，不接豆瓣：豆瓣榜单要用逆向出来的 frodo 接口密钥签名，条目也没有 TMDB 编号，
+// 这个接口只接 TMDB。豆瓣榜单由 doubandiscover.go 独立提供，选片时再让用户核对。原设计考虑：
+// 豆瓣的 frodo 接口需要签名，公开榜单条目也没有 TMDB 编号，
 // 得按片名年份反查（MediaSync115 为此写了上千行映射与缓存），反查认错一次，
 // 后面的找资源、订阅就全挂在错的条目上。TMDB 榜单的条目自带编号，和搜索出来的候选是同一种东西。
 

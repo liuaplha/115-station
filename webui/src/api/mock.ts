@@ -1002,6 +1002,9 @@ const ROUTES: Record<string, Route> = {
   '/organize/records/stats': {
     data: { all: 86, awaiting: 2, problem: 7, success: 61, exists: 16, unrecognized: 4, failed: 3 },
   },
+  '/douban/discover': (q: URLSearchParams) => q.has('kind')
+    ? { data: [{ id: '1', title: q.get('kind') === 'tv' ? '沙丘：预言' : '沙丘', rate: '8.0', cover: '' }], has_more: false }
+    : { tags: { movie: ['热门', '最新', '豆瓣高分'], tv: ['热门', '国产剧', '美剧'] } },
   '/tmdb/search': {
     data: [
       { id: 693134, media_type: 'movie', title: '沙丘 2', year: '2024', vote: 8.2, poster: '', overview: '保罗·厄崔迪与契妮和弗雷曼人联手，踏上向毁灭他家族的阴谋者复仇的战争之路。' },

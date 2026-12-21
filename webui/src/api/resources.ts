@@ -15,6 +15,18 @@ export interface TmdbCandidate {
   original_title?: string
 }
 
+export interface DoubanSubject {
+  id: string
+  title: string
+  rate: string
+  cover: string
+}
+
+export const doubanTags = () =>
+  http.get<{ tags: Record<string, string[]> }>('/douban/discover')
+export const doubanDiscover = (kind: string, tag: string, page: number) =>
+  http.get<{ data: DoubanSubject[]; has_more: boolean }>('/douban/discover', { params: { kind, tag, page } })
+
 export const tmdbSearch = (query: string) =>
   http.get<{ data?: TmdbCandidate[]; hint?: string }>('/tmdb/search', { params: { query } })
 

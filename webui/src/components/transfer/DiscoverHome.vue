@@ -66,6 +66,7 @@ const rows = computed(() => lists.value.filter((l) => !(hero.value.length && l.k
     <DiscoverHero :items="hero" :owned="heroOwned" :loading="loading" @pick="(c) => emit('pick', c)">
       <template #search><slot name="search" /></template>
     </DiscoverHero>
+    <slot name="before-lists" />
 
     <p v-if="err" class="err">{{ err }}</p>
     <template v-else>

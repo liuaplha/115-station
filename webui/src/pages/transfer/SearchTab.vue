@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import MediaTypeChip from '@/components/MediaTypeChip.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import HButton from '@/components/hero/HButton.vue'
 import { ArrowLeft, BellPlus, BellRing, Check, SlidersHorizontal, Star } from '@lucide/vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import PosterImage from '@/components/PosterImage.vue'
 import CandidateGrid from '@/components/transfer/CandidateGrid.vue'
+import HTabs from '@/components/hero/HTabs.vue'
+import DoubanPanel from '@/components/transfer/DoubanPanel.vue'
 import DiscoverHome from '@/components/transfer/DiscoverHome.vue'
 import DiscoverPanel from '@/components/transfer/DiscoverPanel.vue'
 import SearchBar from '@/components/transfer/SearchBar.vue'
@@ -64,17 +66,42 @@ const from = ref<'pick' | 'idle'>('pick')
 // 发现首页点了「查看全部」/「按条件筛选」：换成那个榜单的整页海报墙（null = 首页）
 const browse = ref<string | null>(null)
 
-async function searchTmdb(q: string) {
+const sourceOptions = [
+  { value: 'douban', label: '仅豆瓣' },
+  { value: 'tmdb', label: '仅 TMDB' },
+  { value: 'both', label: '两者都显示' },
+]
+const sourceKey = 'discover.sources'
+const source = ref('douban')
+try {
+  const saved = localStorage.getItem(sourceKey)
+  if (saved && sourceOptions.some(o => o.value === saved)) source.value = saved
+} catch { /* 禁用本地存储时仅在当前页面生效 */ }
+watch(source, value => {
+  try { localStorage.setItem(sourceKey, value) } catch { /* 仍允许切换 */ }
+})
+
+function searchDouban(title: string) {
+  input.value = title
+  void searchTmdb(title, true)
+}
+
+// 返回榜单后，上一部片的迟到响应不能覆盖新选片。
+let searchSeq = 0
+async function searchTmdb(q: string, confirmTitle = false) {
+  const seq = ++searchSeq
   busy.value = true
   stage.value = 'pick'
   cands.value = []
   candHint.value = ''
   try {
     const d = await resourcesApi.tmdbSearch(q)
+    if (seq !== searchSeq) return
     cands.value = d.data ?? []
     if (!cands.value.length) candHint.value = d.hint || `TMDB 里没有找到「${q}」`
     // 单条命中（直接填了 TMDB ID）就不用再点一下
-    if (cands.value.length === 1) pick(cands.value[0])
+    // 豆瓣条目不带年份，即使只有一个候选也需要核对版本。
+    if (!confirmTitle && cands.value.length === 1) pick(cands.value[0])
     if (cands.value.length) {
       transferApi
         .owned(cands.value.map((c) => `${c.media_type}:${c.id}`))
@@ -82,9 +109,10 @@ async function searchTmdb(q: string) {
         .catch(() => {})
     }
   } catch (e) {
+    if (seq !== searchSeq) return
     candHint.value = e instanceof Error ? e.message : 'TMDB 搜索失败'
   } finally {
-    busy.value = false
+    if (seq === searchSeq) busy.value = false
   }
 }
 
@@ -132,6 +160,8 @@ function back() {
 
 // 从搜索结果回到榜单
 function toDiscover() {
+  searchSeq++
+  busy.value = false
   cands.value = []
   candHint.value = ''
   stage.value = 'idle'
@@ -153,7 +183,7 @@ const selOwned = computed(() => {
   <div class="stack">
     <!-- 发现首页时搜索框嵌在横幅里，其余时候单独一行；同一个 v-model，切过去输入不丢 -->
     <SearchBar
-      v-if="compact || stage !== 'idle' || browse"
+      v-if="compact || stage !== 'idle' || browse || source === 'douban'"
       v-model="input"
       :busy="busy"
       :looks-like-link="looksLikeLink"
@@ -166,22 +196,30 @@ const selOwned = computed(() => {
 
     <!-- 发现页用 v-show 保活：点进一部再「换一部」回来，滑到的位置、翻到的页数还在 -->
     <div v-if="!compact" v-show="stage === 'idle'">
-      <DiscoverHome v-show="!browse" @pick="(c) => pick(c, 'idle')" @browse="(k) => (browse = k)">
-        <template #search>
-          <SearchBar
-            v-if="stage === 'idle' && !browse"
-            v-model="input"
-            overlay
-            :busy="busy"
-            :looks-like-link="looksLikeLink"
-            :folder-path="folderPath"
-            :ready="!!srcState"
-            @go="go"
-            @to-link="toLinkTab"
-            @folder="toFolder"
-          />
-        </template>
-      </DiscoverHome>
+      <div v-show="!browse" class="stack">
+        <HTabs v-model="source" :items="sourceOptions" />
+        <DoubanPanel v-if="source === 'douban'" @search="searchDouban" />
+        <DiscoverHome v-else @pick="(c) => pick(c, 'idle')" @browse="(k) => (browse = k)">
+          <template #search>
+            <SearchBar
+              v-if="stage === 'idle' && !browse"
+              v-model="input"
+              overlay
+              :busy="busy"
+              :looks-like-link="looksLikeLink"
+              :folder-path="folderPath"
+              :ready="!!srcState"
+              @go="go"
+              @to-link="toLinkTab"
+              @folder="toFolder"
+            />
+          </template>
+          <template v-if="source === 'both'" #before-lists>
+            <DoubanPanel @search="searchDouban" />
+            <h2 class="source-heading">TMDB 榜单</h2>
+          </template>
+        </DiscoverHome>
+      </div>
       <SectionCard v-if="browse">
         <DiscoverPanel :key="browse" :initial="browse" @pick="(c) => pick(c, 'idle')" @back="browse = null" />
       </SectionCard>
@@ -270,6 +308,11 @@ const selOwned = computed(() => {
 </template>
 
 <style scoped>
+.source-heading {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
 .stack {
   display: flex;
   flex-direction: column;
