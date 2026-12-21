@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { Pin, PinOff, SlidersHorizontal } from '@lucide/vue'
+import { requestDiscoveryHome } from '@/composables/discoveryHome'
 import { navItems } from './navItems'
 import { recordStats } from '@/stores/recordStats'
 import { hasUpdate, updateStatus } from '@/stores/update'
@@ -93,7 +94,7 @@ const shownItems = computed(() => navItems.filter((i) => i.feature !== 'shareStr
           class="nav-item"
           :class="{ 'is-active': route.name === item.name }"
           :aria-label="item.label"
-          @click="emit('navigate')"
+          @click="requestDiscoveryHome(item.name, $event); emit('navigate')"
         >
           <span class="nav-icon-wrap">
             <component :is="item.icon" :size="18" :stroke-width="1.75" class="nav-icon" />

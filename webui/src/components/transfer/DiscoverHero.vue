@@ -21,7 +21,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ pick: [T] }>()
 
-const headline = computed(() => typeof props.items[0]?.id === 'string' ? '豆瓣热门电影' : '今日趋势')
 const idx = ref(0)
 const current = computed(() => props.items[idx.value])
 watch(
@@ -71,18 +70,27 @@ function onTouchEnd(e: TouchEvent) {
 }
 
 const subs = useSubscriptions()
-const sub = computed(() => (current.value && typeof current.value.id === 'number' ? subs.findSub(current.value.id, current.value.media_type) : null))
-const subBusy = computed(() =>
-  current.value ? subs.quickBusy.value.has(`${current.value.media_type}:${current.value.id}`) : false,
-)
+const target = computed(() => {
+  const item: DiscoverCard | undefined = current.value
+  return item && 'douban' in item ? item.match : item
+})
+const sub = computed(() => target.value ? subs.findSub(target.value.id, target.value.media_type) : null)
+const subBusy = computed(() => target.value ? subs.quickBusy.value.has(target.value.media_type + ':' + target.value.id) : false)
 function onSub() {
-  const c = current.value
-  if (!c || typeof c.id === 'string') return
+  const c = target.value
+  if (!c) return
   if (sub.value) subs.openDetail(sub.value.id)
   else void subs.quickSubscribe(c.id, c.media_type)
 }
-const isOwned = computed(() => (current.value ? !!props.owned[`${current.value.media_type}:${current.value.id}`] : false))
+const isOwned = computed(() => target.value && props.owned[target.value.media_type + ':' + target.value.id])
 const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImageUrl(p, size) : null)
+const headline = computed(() => typeof props.items[0]?.id === 'string' ? '豆瓣热门电影' : '今日趋势')
+const poster = computed(() => {
+  const it = current.value
+  if (!it) return null
+  if ('douban' in it) return img(it.tmdbPoster, 'w500') || it.poster
+  return img(it.poster, 'w342')
+})
 </script>
 
 <template>
@@ -97,8 +105,7 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
   >
     <div class="spot-bg" aria-hidden="true">
       <div v-for="(it, i) in items" :key="`${it.media_type}-${it.id}`" class="bg" :class="{ on: i === idx }">
-        <img v-if="seen.has(i) && typeof it.id === 'string' && it.poster" class="db-blur" :src="it.poster" alt="" />
-        <img v-else-if="seen.has(i) && it.backdrop" :src="img(it.backdrop, 'w1280')!" alt="" decoding="async" />
+        <img v-if="seen.has(i) && it.backdrop" :src="img(it.backdrop, 'w1280')!" alt="" decoding="async" />
       </div>
       <div class="glow" />
     </div>
@@ -137,7 +144,7 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
                 <template #icon><Search :size="15" /></template>
                 找资源
               </HButton>
-              <HButton v-if="typeof current?.id === 'number'" variant="tertiary" :loading="subBusy" @click="onSub">
+              <HButton v-if="target" variant="tertiary" :loading="subBusy" @click="onSub">
                 <template #icon>
                   <BellRing v-if="sub" :size="15" />
                   <BellPlus v-else :size="15" />
@@ -148,7 +155,8 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
           </div>
         </Transition>
 
-        <Transition name="spot-poster" mode="out-in">
+        <!-- 豆瓣缓存命中时首帧已有海报，显式触发原版入场过渡。 -->
+        <Transition name="spot-poster" mode="out-in" :appear="typeof current?.id === 'string'">
           <button
             v-if="current"
             :key="`${current.media_type}-${current.id}`"
@@ -157,7 +165,7 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
             :aria-label="`${current.title}，去找资源`"
             @click="emit('pick', current)"
           >
-            <PosterImage class="poster" :src="typeof current.id === 'string' ? current.poster : img(current.poster, 'w342')" :alt="current.title" :icon-size="28" />
+            <PosterImage class="poster" :src="poster" :alt="current.title" :icon-size="28" />
           </button>
         </Transition>
       </div>
@@ -188,7 +196,6 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
 </template>
 
 <style scoped>
-.db-blur { filter: blur(18px); }
 .spot {
   position: relative;
   isolation: isolate;
@@ -260,6 +267,11 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
   box-sizing: border-box;
   padding: 22px 28px 20px;
 }
+/* 桌面先预留原版横幅完整高度，避免海报和目录提示到达后撑动榜单。 */
+@media (min-width: 721px) {
+  .spot-inner { min-height: 435px; }
+}
+.spot-search :deep(.sb-sub) { min-height: 19px; }
 .spot-search {
   max-width: 640px;
 }

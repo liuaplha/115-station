@@ -22,6 +22,10 @@ export interface DoubanSubject {
   cover: string
 }
 
+export interface DoubanDetail { year: string; match?: TmdbCandidate }
+export const doubanDetails = (cards: DoubanCard[]) =>
+  http.post<{ data: DoubanDetail[] }>('/douban/details', cards.map(({ id, title, media_type }) => ({ id, title, media_type })))
+
 export const doubanTags = () =>
   http.get<{ tags: Record<string, string[]> }>('/douban/discover')
 export const doubanDiscover = (kind: string, tag: string, page: number) =>
@@ -31,6 +35,8 @@ export const doubanDiscover = (kind: string, tag: string, page: number) =>
 export interface DoubanCard extends Omit<TmdbCandidate, 'id'> {
   id: string
   douban: true
+  tmdbPoster?: string
+  match?: TmdbCandidate
 }
 export type DiscoverCard = TmdbCandidate | DoubanCard
 export async function doubanCards(kind: 'movie' | 'tv', tag: string, page: number) {

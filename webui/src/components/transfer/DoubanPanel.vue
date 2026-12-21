@@ -8,7 +8,7 @@ import { resourcesApi } from '@/api'
 import type { DoubanCard } from '@/api/resources'
 
 const props = defineProps<{ initial: string }>()
-defineEmits<{ search: [string]; back: [] }>()
+defineEmits<{ search: [DoubanCard]; back: [] }>()
 const kind = ref(props.initial.split(':')[1] ?? 'movie')
 const tag = ref(props.initial.split(':')[2] ?? '热门')
 const kinds = [{ value: 'movie', label: '电影' }, { value: 'tv', label: '剧集与综艺' }]
@@ -56,12 +56,12 @@ watch([kind, tag], () => {
   <div class="db-panel">
     <div class="db-head">
       <HButton variant="ghost" size="sm" @click="$emit('back')">
-        <template #icon><ArrowLeft :size="15" /></template>返回发现
+        <template #icon><ArrowLeft :size="15" /></template>换一部
       </HButton>
       <HTabs v-model="kind" :items="kinds" />
     </div>
     <HTabs v-if="options.length" v-model="tag" variant="secondary" :items="options" />
-    <CandidateGrid :items="items" :owned="{}" no-skip @pick="it => $emit('search', it.title)" />
+    <CandidateGrid :items="items" :owned="{}" no-skip @pick="it => $emit('search', it)" />
     <div v-if="error || more || loading || !items.length" class="db-state">
       <span v-if="error">{{ error }}</span>
       <HButton v-if="error || more || loading" size="sm" variant="ghost" :loading="loading" @click="load">

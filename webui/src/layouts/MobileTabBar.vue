@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { ArrowDown, ArrowUp, Ellipsis, Minus, Plus } from '@lucide/vue'
+import { requestDiscoveryHome } from '@/composables/discoveryHome'
 import { navItems } from './navItems'
 import { recordStats } from '@/stores/recordStats'
 
@@ -86,6 +87,7 @@ const awaiting = computed(() => recordStats.value.awaiting || 0)
       v-for="t in tabs"
       :key="t.name"
       :to="{ name: t.name }"
+      @click="requestDiscoveryHome(t.name, $event)"
       class="tab"
       :class="{ 'is-active': route.name === t.name }"
     >

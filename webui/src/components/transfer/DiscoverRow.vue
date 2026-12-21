@@ -17,7 +17,7 @@ const props = defineProps<{
   /** 趋势类榜单给前十名标名次 */
   ranked?: boolean
 }>()
-const emit = defineEmits<{ pick: [TmdbCandidate]; more: [string]; search: [string] }>()
+const emit = defineEmits<{ pick: [TmdbCandidate]; more: [string]; search: [DiscoverCard] }>()
 
 const items = ref<DiscoverCard[]>([])
 const owned = ref<Record<string, OwnedInfo>>({})
@@ -113,7 +113,7 @@ function page(dir: 1 | -1) {
             :item="it"
             :owned="owned[`${it.media_type}:${it.id}`]"
             :rank="ranked ? i + 1 : undefined"
-            @pick="'douban' in it ? emit('search', it.title) : emit('pick', it)"
+            @pick="'douban' in it ? emit('search', it) : emit('pick', it)"
           />
         </template>
         <template v-else>

@@ -1002,6 +1002,10 @@ const ROUTES: Record<string, Route> = {
   '/organize/records/stats': {
     data: { all: 86, awaiting: 2, problem: 7, success: 61, exists: 16, unrecognized: 4, failed: 3 },
   },
+  '/douban/details': (_q: URLSearchParams, init?: RequestInit) => {
+    const items = JSON.parse(String(init?.body ?? '[]')) as { media_type: string }[]
+    return { data: items.map(item => ({ year: item.media_type === 'tv' ? '2024' : '2021' })) }
+  },
   '/douban/discover': (q: URLSearchParams) => q.has('kind')
     ? { data: [{ id: '1', title: q.get('kind') === 'tv' ? '沙丘：预言' : '沙丘', rate: '8.0', cover: '' }], has_more: false }
     : { tags: { movie: ['热门', '最新', '豆瓣高分'], tv: ['热门', '国产剧', '美剧'] } },

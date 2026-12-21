@@ -1,10 +1,11 @@
 <script setup lang="ts" generic="T extends DiscoverCard">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import MediaTypeChip from '@/components/MediaTypeChip.vue'
 import HSpinner from '@/components/hero/HSpinner.vue'
 import { BellPlus, BellRing, Check, Search, Star } from '@lucide/vue'
 import PosterImage from '@/components/PosterImage.vue'
 import { resourcesApi } from '@/api'
+import { details } from './doubanHero'
 import type { DiscoverCard } from '@/api/resources'
 import type { OwnedInfo } from '@/api/transfer'
 import { useSubscriptions } from '@/composables/subscriptions'
@@ -21,13 +22,41 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ pick: [T] }>()
 
+const card = ref<HTMLElement>()
+const library = ref<OwnedInfo>()
+const tmdb = computed(() => {
+  const item: DiscoverCard = props.item
+  return 'douban' in item ? item.match : item
+})
+let observer: IntersectionObserver | undefined
+onMounted(() => {
+  const item = props.item
+  if (!('douban' in item) || !card.value) return
+  const load = () => {
+    observer?.disconnect()
+    void details(item).then(d => {
+      if (props.item !== item) return
+      item.year = d.year
+      item.match = d.match
+      library.value = d.owned
+    })
+  }
+  if (!('IntersectionObserver' in window)) return load()
+  observer = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting)) load()
+  })
+  observer.observe(card.value)
+})
+onUnmounted(() => observer?.disconnect())
+
 const subs = useSubscriptions()
-const sub = computed(() => typeof props.item.id === 'string' ? null : subs.findSub(props.item.id, props.item.media_type))
-const busy = computed(() => subs.quickBusy.value.has(`${props.item.media_type}:${props.item.id}`))
+const sub = computed(() => tmdb.value ? subs.findSub(tmdb.value.id, tmdb.value.media_type) : null)
+const busy = computed(() => tmdb.value && subs.quickBusy.value.has(tmdb.value.media_type + ':' + tmdb.value.id))
 function onSub() {
-  if (typeof props.item.id === 'string') return
+  const c = tmdb.value
+  if (!c) return
   if (sub.value) subs.openDetail(sub.value.id)
-  else void subs.quickSubscribe(props.item.id, props.item.media_type)
+  else void subs.quickSubscribe(c.id, c.media_type)
 }
 const SUB_TIP = {
   movie: '订阅：找到资源自动转存入库',
@@ -41,7 +70,7 @@ const voteTone = computed(() => {
 </script>
 
 <template>
-  <div class="pc">
+  <div ref="card" class="pc">
     <button type="button" class="pc-main" :aria-label="`${item.title}，去找资源`" @click="emit('pick', item)">
       <div class="pc-frame">
         <PosterImage
@@ -58,7 +87,7 @@ const voteTone = computed(() => {
         <span v-if="item.vote" class="pc-vote" :class="`is-${voteTone}`">
           <Star :size="10" :stroke-width="0" fill="currentColor" />{{ item.vote.toFixed(1) }}
         </span>
-        <span v-if="owned" class="pc-owned"><Check :size="11" :stroke-width="3" />已入库</span>
+        <span v-if="owned || library" class="pc-owned"><Check :size="11" :stroke-width="3" />已入库</span>
       </div>
       <div class="pc-title">{{ item.title }}</div>
       <div class="pc-meta">
@@ -68,7 +97,7 @@ const voteTone = computed(() => {
     </button>
     <button
       type="button"
-      v-if="typeof item.id === 'number'"
+      v-if="tmdb"
       class="pc-sub"
       :class="{ on: sub }"
       :disabled="busy"

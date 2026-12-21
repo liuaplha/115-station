@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { details } from '@/components/transfer/doubanHero'
 import MediaTypeChip from '@/components/MediaTypeChip.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { discoveryHomeRequest } from '@/composables/discoveryHome'
+import { useRoute, useRouter } from 'vue-router'
 import HButton from '@/components/hero/HButton.vue'
-import { ArrowLeft, BellPlus, BellRing, Check, SlidersHorizontal, Star } from '@lucide/vue'
+import { ArrowLeft, Compass, BellPlus, BellRing, Check, SlidersHorizontal, Star } from '@lucide/vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import PosterImage from '@/components/PosterImage.vue'
 import CandidateGrid from '@/components/transfer/CandidateGrid.vue'
@@ -18,7 +20,7 @@ import type { SubTarget } from '@/components/subscribe/SubscribeDialog.vue'
 import type { Subscription } from '@/api/subscribe'
 import { useSubscriptions } from '@/composables/subscriptions'
 import { resourcesApi, transferApi } from '@/api'
-import type { TmdbCandidate } from '@/api/resources'
+import type { TmdbCandidate, DiscoverCard } from '@/api/resources'
 import type { OwnedInfo, ResourceQuery } from '@/api/transfer'
 import { useTransferSources } from '@/composables/transferSources'
 import { parseLinks, pendingLinkText } from '@/composables/transferLinks'
@@ -26,6 +28,7 @@ import { useFeedback } from '@/composables/useFeedback'
 
 const props = defineProps<{ compact?: boolean }>()
 const router = useRouter()
+const route = useRoute()
 const { message } = useFeedback()
 const { state: srcState } = useTransferSources()
 
@@ -81,48 +84,138 @@ watch(source, value => {
   try { localStorage.setItem(sourceKey, value) } catch { /* 仍允许切换 */ }
 })
 
-function searchDouban(title: string) {
-  input.value = title
-  void searchTmdb(title, true)
+function searchDouban(card: DiscoverCard) {
+  input.value = card.title
+  if ('douban' in card && card.match) {
+    pick(card.match, 'idle')
+    return
+  }
+  void searchTmdb(card.title, card)
 }
+
+// 历史只记录本页的序号，片名和搜索结果不写入地址栏。保留已挂载的榜单和横向滚动位置。
+function snapshot() {
+  return { stage: stage.value, browse: browse.value, input: input.value, from: from.value,
+    selected: selected.value, candidates: cands.value, hint: candHint.value, owned: owned.value, y: window.scrollY }
+}
+const historyViews = new Map<string, ReturnType<typeof snapshot>>()
+// 刷新后旧序号没有对应的内存快照，回到发现首页。
+onMounted(() => {
+  if (!props.compact && route.query.view) void router.replace({ query: { ...route.query, view: undefined } })
+})
+let viewId = Number(route.query.view) || 0
+let navigating = false
+function remember() {
+  if (props.compact) return
+  historyViews.set(String(route.query.view ?? ''), snapshot())
+}
+function visit(replace = false) {
+  if (props.compact) return
+  const view = String(++viewId)
+  historyViews.set(view, { ...snapshot(), y: 0 })
+  if (historyViews.size > 40) historyViews.delete([...historyViews.keys()].find(k => k !== '')!)
+  navigating = true
+  const location = { query: { ...route.query, view } }
+  void (replace ? router.replace(location) : router.push(location)).finally(() => { navigating = false })
+}
+function openList(key: string) {
+  remember()
+  browse.value = key
+  visit()
+}
+watch(() => route.query.view, key => {
+  if (props.compact || navigating || route.name !== 'media-transfer') return
+  const saved = historyViews.get(String(key ?? ''))
+  if (!saved) {
+    leaveList()
+    return
+  }
+  searchSeq++
+  busy.value = false
+  stage.value = saved.stage
+  browse.value = saved.browse
+  input.value = saved.stage === 'idle' ? '' : saved.input
+  selected.value = saved.selected
+  cands.value = saved.candidates
+  candHint.value = saved.hint
+  owned.value = saved.owned
+  from.value = saved.from
+  requestAnimationFrame(() => window.scrollTo({ top: saved.y, behavior: 'instant' }))
+})
 
 // 返回榜单后，上一部片的迟到响应不能覆盖新选片。
 let searchSeq = 0
-async function searchTmdb(q: string, confirmTitle = false) {
+async function searchTmdb(q: string, card?: DiscoverCard) {
+  remember()
   const seq = ++searchSeq
+  selected.value = null
   busy.value = true
   stage.value = 'pick'
+  owned.value = {}
   cands.value = []
   candHint.value = ''
+  visit()
   try {
+    // 快速点击时，复用卡片已经发出的匹配请求；超时就让用户手动选片。
+    if (card && 'douban' in card && !card.year) {
+      const info = await Promise.race([details(card, true), new Promise<null>(resolve => setTimeout(() => resolve(null), 1600))])
+      if (seq !== searchSeq) return
+      if (info?.year) card.year = info.year
+      if (info?.match) {
+        owned.value = info.owned ? { [info.match.media_type + ':' + info.match.id]: info.owned } : {}
+        pick(info.match)
+        return
+      }
+    }
     const d = await resourcesApi.tmdbSearch(q)
     if (seq !== searchSeq) return
-    cands.value = d.data ?? []
+    const all = d.data ?? []
+    const sameKind = card ? all.filter(c => c.media_type === card.media_type) : all
+    const exact = card?.year ? sameKind.filter(c => c.year === card.year && (c.title === card.title || c.original_title === card.title)) : []
+    cands.value = exact.length ? exact : sameKind
     if (!cands.value.length) candHint.value = d.hint || `TMDB 里没有找到「${q}」`
-    // 单条命中（直接填了 TMDB ID）就不用再点一下
-    // 豆瓣条目不带年份，即使只有一个候选也需要核对版本。
-    if (!confirmTitle && cands.value.length === 1) pick(cands.value[0])
+    if (cands.value.length === 1) {
+      if (!card?.year || exact.length) pick(cands.value[0])
+      else candHint.value = '年份或片名与豆瓣不一致，请核对后选择'
+    }
     if (cands.value.length) {
       transferApi
         .owned(cands.value.map((c) => `${c.media_type}:${c.id}`))
-        .then((r) => (owned.value = r.data ?? {}))
+        .then(r => { if (seq === searchSeq) owned.value = r.data ?? {} })
         .catch(() => {})
     }
   } catch (e) {
     if (seq !== searchSeq) return
     candHint.value = e instanceof Error ? e.message : 'TMDB 搜索失败'
   } finally {
-    if (seq === searchSeq) busy.value = false
+    if (seq === searchSeq) {
+      busy.value = false
+      remember()
+    }
   }
 }
 
 function pick(c: TmdbCandidate, origin: 'pick' | 'idle' = 'pick') {
+  const replace = busy.value
+  if (!replace) remember()
+  if (origin === 'idle') {
+    const seq = ++searchSeq
+    owned.value = {}
+    void transferApi.owned([c.media_type + ':' + c.id]).then(r => {
+      if (seq === searchSeq) owned.value = r.data ?? {}
+    }).catch(() => {})
+  }
   from.value = origin
-  selected.value = {
+  selected.value = selection(c)
+  stage.value = 'resources'
+  visit(replace)
+}
+
+function selection(c: TmdbCandidate) {
+  return {
     cand: c,
     query: { tmdb_id: c.id, type: c.media_type, title: c.title, original_title: c.original_title, year: c.year },
   }
-  stage.value = 'resources'
 }
 
 // ---- 订阅：选定影片后可以直接订阅，订阅过的显示进度、点了在原地打开详情抽屉 ----
@@ -149,23 +242,53 @@ function subLabel(s: Subscription) {
 function skipTmdb() {
   const kw = input.value.trim()
   if (!kw) return
+  remember()
   selected.value = { query: { title: kw } }
   from.value = 'pick'
   stage.value = 'resources'
+  visit()
 }
 
+const returnsToPicker = computed(() =>
+  stage.value === 'resources' && from.value === 'pick' && cands.value.length > 1,
+)
+
 function back() {
-  stage.value = from.value === 'pick' && cands.value.length ? 'pick' : 'idle'
+  if (!props.compact && route.query.view && historyViews.has(String(route.query.view))) {
+    router.back()
+    return
+  }
+  if (returnsToPicker.value) stage.value = 'pick'
+  else toDiscover()
 }
 
 // 从搜索结果回到榜单
 function toDiscover() {
+  input.value = ''
+  selected.value = null
   searchSeq++
   busy.value = false
+  owned.value = {}
   cands.value = []
   candHint.value = ''
   stage.value = 'idle'
 }
+function returnHome() {
+  leaveList()
+  if (route.query.view) void router.replace({ query: { ...route.query, view: undefined } })
+  requestAnimationFrame(() => window.scrollTo({ top: historyViews.get('')?.y ?? 0, behavior: 'instant' }))
+}
+function leaveList() {
+  browse.value = null
+  toDiscover()
+}
+watch(discoveryHomeRequest, () => {
+  if (props.compact) return
+  historyViews.clear()
+  leaveList()
+  window.scrollTo({ top: 0, behavior: 'instant' })
+})
+
 function toFolder() {
   router.push({ name: 'accounts', query: { tab: 'library' } })
 }
@@ -198,7 +321,7 @@ const selOwned = computed(() => {
     <div v-if="!compact" v-show="stage === 'idle'">
       <div v-show="!browse" class="stack">
         <HTabs v-model="source" :items="sourceOptions" />
-        <DiscoverHome :key="source" :source="source" @search="searchDouban" @pick="(c) => pick(c, 'idle')" @browse="(k) => (browse = k)">
+        <DiscoverHome :key="source" :source="source" @search="searchDouban" @pick="(c) => pick(c, 'idle')" @browse="openList">
           <template #search>
             <SearchBar
               v-if="stage === 'idle' && !browse"
@@ -216,19 +339,23 @@ const selOwned = computed(() => {
         </DiscoverHome>
       </div>
       <SectionCard v-if="browse">
-        <DoubanPanel v-if="browse.startsWith('douban:')" :initial="browse" @search="searchDouban" @back="browse = null" />
-        <DiscoverPanel v-else :key="browse" :initial="browse" @pick="(c) => pick(c, 'idle')" @back="browse = null" />
+        <DoubanPanel v-if="browse.startsWith('douban:')" :initial="browse" @search="searchDouban" @back="back" />
+        <DiscoverPanel v-else :key="browse" :initial="browse" @pick="(c) => pick(c, 'idle')" @back="back" />
       </SectionCard>
     </div>
 
-    <SectionCard v-if="stage === 'pick'" title="选择影片" hint="先在 TMDB 定下是哪一部，再拿规范片名去各站搜">
-      <template v-if="!compact" #extra>
-        <HButton variant="ghost" size="sm" @click="toDiscover">返回发现</HButton>
-      </template>
-      <CandidateGrid :items="cands" :owned="owned" :loading="busy" :hint="candHint" @pick="pick" @skip="skipTmdb" />
+    <SectionCard v-if="stage === 'pick'">
+      <div class="stack">
+        <HButton v-if="!compact" variant="tertiary" size="sm" class="hs-back" @click="back">
+          <template #icon><ArrowLeft :size="15" /></template>
+          换一部
+        </HButton>
+        <strong>选择影片</strong>
+        <CandidateGrid :items="cands" :owned="owned" :loading="busy" :hint="candHint" @pick="pick" @skip="skipTmdb" />
+      </div>
     </SectionCard>
 
-    <template v-if="stage === 'resources' && selected">
+    <template v-else-if="stage === 'resources' && selected">
       <!-- 选定影片的头图：背景图铺底（没有就拿海报放大虚化），海报 + 片名 + 简介 + 订阅 -->
       <section class="hero-sel on-dark">
         <div class="hs-bg" aria-hidden="true">
@@ -237,10 +364,16 @@ const selOwned = computed(() => {
         </div>
         <div class="hs-scrim" aria-hidden="true" />
         <div class="hs-inner">
-          <HButton variant="tertiary" size="sm" class="hs-back" @click="back">
-            <template #icon><ArrowLeft :size="15" /></template>
-            换一部
-          </HButton>
+          <div class="hs-nav">
+            <HButton v-if="returnsToPicker && !compact" variant="tertiary" size="sm" class="hs-back" @click="returnHome">
+              <template #icon><Compass :size="15" /></template>
+              返回发现
+            </HButton>
+            <HButton variant="tertiary" size="sm" class="hs-back" @click="back">
+              <template #icon><ArrowLeft :size="15" /></template>
+              {{ returnsToPicker ? '重新选片' : '换一部' }}
+            </HButton>
+          </div>
           <div class="hs-body">
             <PosterImage
               v-if="selected.cand"
@@ -362,6 +495,11 @@ const selOwned = computed(() => {
   flex-direction: column;
   gap: 14px;
   padding: 16px 26px 24px;
+}
+.hs-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .hs-back {
   align-self: flex-start;

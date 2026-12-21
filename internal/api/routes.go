@@ -431,6 +431,8 @@ func SetupRoutes(r *gin.RouterGroup, db *gorm.DB, cfg *config.Config) {
 		protected.GET("/tmdb/search", h.TmdbSearchMulti)
 		protected.GET("/tmdb/discover", h.TmdbDiscover)
 		protected.GET("/douban/discover", h.DoubanDiscover)
+		protected.GET("/douban/year", h.DoubanYear)
+		protected.POST("/douban/details", h.DoubanDetails)
 
 		// 资源订阅（subapi.go）：写操作只改订阅表，搜索与提交入订阅队列
 		protected.GET("/subscriptions", h.ListSubscriptions)

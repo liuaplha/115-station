@@ -89,3 +89,61 @@ func TestDoubanDiscover(t *testing.T) {
 		t.Fatalf("缓存或海报过滤异常：%d %s", calls, got)
 	}
 }
+
+func TestDoubanYearAndMatch(t *testing.T) {
+	old := doubanClient
+	id := "987654321012"
+	t.Cleanup(func() { doubanClient = old; doubanYears.Lock(); delete(doubanYears.values, id); doubanYears.Unlock() })
+	calls := 0
+	doubanClient = &http.Client{Transport: doubanTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.Query().Get("subject_id") != id {
+			t.Fatal("摘要编号错误")
+		}
+		value := "未知"
+		if calls > 1 {
+			value = "2026"
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"subject":{"id":"` + id + `","release_year":"` + value + `"}}`))}, nil
+	})}
+	r := gin.New()
+	h := &Handler{}
+	r.GET("/year", h.DoubanYear)
+	r.POST("/details", h.DoubanDetails)
+	for _, q := range []struct {
+		id   string
+		code int
+		year string
+	}{{"bad", 400, ""}, {id, 200, ""}, {id, 200, "2026"}, {id, 200, "2026"}} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/year?id="+q.id, nil))
+		if w.Code != q.code || (w.Code == 200 && w.Body.String() != `{"year":"`+q.year+`"}`) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if calls != 2 {
+		t.Fatal("未复用年份缓存")
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("POST", "/details", strings.NewReader(`[{"id":"bad"}]`)))
+	if w.Code != 400 {
+		t.Fatal("无效编号未拦截")
+	}
+	q := doubanQuery{Title: "测试", Kind: "movie"}
+	items := []tmdbRawItem{{ID: 1, Title: "测试", ReleaseDate: "2020-01-01"}, {ID: 2, Title: "测试", ReleaseDate: "2026-01-01"}, {ID: 3, Name: "测试", FirstAirDate: "2026-01-01"}}
+	if c := exactDoubanMatch(items, q, "2026"); c == nil || c.ID != 2 {
+		t.Fatal("电影年份不匹配")
+	}
+	if c := exactDoubanMatch(append(items, items[1]), q, "2026"); c == nil || c.ID != 2 {
+		t.Fatal("相同编号的重复结果应去重")
+	}
+	other := items[1]
+	other.ID = 4
+	if exactDoubanMatch(append(items, other), q, "2026") != nil || exactDoubanMatch(items, q, "") != nil {
+		t.Fatal("未拒绝歧义匹配")
+	}
+	q.Kind = "tv"
+	if c := exactDoubanMatch(items, q, "2026"); c == nil || c.ID != 3 {
+		t.Fatal("剧集匹配错误")
+	}
+}

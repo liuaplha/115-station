@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -150,4 +151,176 @@ func (h *Handler) DoubanDiscover(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": items, "has_more": len(items) == doubanPageSize && page < 10})
+}
+
+var doubanSubjectID = regexp.MustCompile(`^[0-9]{1,12}$`)
+var doubanYear = regexp.MustCompile(`^[12][0-9]{3}$`)
+var doubanYearSlots = make(chan struct{}, 2)
+var doubanYears = struct {
+	sync.Mutex
+	values map[string]string
+}{values: make(map[string]string)}
+
+// 分类榜单没有年份。按豆瓣编号查摘要，避免把同名电影的年份放到剧集上。
+func (h *Handler) DoubanYear(c *gin.Context) {
+	id := c.Query("id")
+	if !doubanSubjectID.MatchString(id) {
+		c.JSON(400, gin.H{"error": "无效的豆瓣编号"})
+		return
+	}
+	c.JSON(200, gin.H{"year": fetchYear(c.Request.Context(), id)})
+}
+
+func fetchYear(ctx context.Context, id string) string {
+	doubanYears.Lock()
+	year, ok := doubanYears.values[id]
+	doubanYears.Unlock()
+	if ok {
+		return year
+	}
+	select {
+	case doubanYearSlots <- struct{}{}:
+		defer func() { <-doubanYearSlots }()
+	case <-ctx.Done():
+		return ""
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://movie.douban.com/j/subject_abstract?subject_id="+id, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", doubanAgent)
+	resp, err := doubanClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var result struct {
+		Subject struct {
+			ID   string `json:"id"`
+			Year string `json:"release_year"`
+		} `json:"subject"`
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result) != nil || result.Subject.ID != id {
+		return ""
+	}
+	if doubanYear.MatchString(result.Subject.Year) {
+		year = result.Subject.Year
+		doubanYears.Lock()
+		if len(doubanYears.values) >= 4096 {
+			clear(doubanYears.values)
+		}
+		doubanYears.values[id] = year
+		doubanYears.Unlock()
+	}
+	return year
+}
+
+type doubanQuery struct {
+	ID    string `json:"id"`
+	Kind  string `json:"media_type"`
+	Title string `json:"title"`
+}
+type doubanDetail struct {
+	Year  string      `json:"year"`
+	Match *manualCand `json:"match,omitempty"`
+	until time.Time
+}
+
+var detailCache = struct {
+	sync.Mutex
+	entries map[string]doubanDetail
+}{entries: make(map[string]doubanDetail)}
+var detailLocks [64]sync.Mutex
+var detailSlots = make(chan struct{}, 4)
+
+// 类型由搜索端点限定。年份和片名都一致且唯一时才允许快捷订阅。
+func exactDoubanMatch(items []tmdbRawItem, q doubanQuery, year string) *manualCand {
+	if year == "" {
+		return nil
+	}
+	var found *manualCand
+	for _, raw := range items {
+		c := raw.cand(q.Kind)
+		if c.ID <= 0 || c.Year != year || (c.Title != q.Title && c.Original != q.Title) {
+			continue
+		}
+		if found != nil && found.ID != c.ID {
+			return nil
+		}
+		found = &c
+	}
+	return found
+}
+func lookupDouban(ctx context.Context, tc *TmdbClient, q doubanQuery) doubanDetail {
+	n, _ := strconv.ParseUint(q.ID, 10, 64)
+	lock := &detailLocks[n%64]
+	lock.Lock()
+	defer lock.Unlock()
+	key := q.Kind + ":" + q.ID + ":" + q.Title
+	if tc != nil {
+		key += ":" + tc.Language + ":" + tc.APIURL
+	}
+	detailCache.Lock()
+	v, ok := detailCache.entries[key]
+	detailCache.Unlock()
+	if ok && time.Now().Before(v.until) {
+		return v
+	}
+	select {
+	case detailSlots <- struct{}{}:
+		defer func() { <-detailSlots }()
+	case <-ctx.Done():
+		return doubanDetail{}
+	}
+	d := doubanDetail{Year: fetchYear(ctx, q.ID), until: time.Now().Add(30 * time.Minute)}
+	if d.Year == "" || tc == nil || ctx.Err() != nil {
+		return d
+	}
+	params := map[string]string{"query": q.Title, "include_adult": "false"}
+	if q.Kind == "movie" {
+		params["year"] = d.Year
+	} else {
+		params["first_air_date_year"] = d.Year
+	}
+	body, err := tc.get("/search/"+q.Kind, params)
+	var results struct {
+		Results []tmdbRawItem `json:"results"`
+	}
+	if err != nil || json.Unmarshal(body, &results) != nil {
+		return d
+	}
+	d.Match = exactDoubanMatch(results.Results, q, d.Year)
+	detailCache.Lock()
+	if len(detailCache.entries) >= 2048 {
+		clear(detailCache.entries)
+	}
+	detailCache.entries[key] = d
+	detailCache.Unlock()
+	return d
+}
+
+// 小批量合并可见卡片，限制并发和缓存容量。
+func (h *Handler) DoubanDetails(c *gin.Context) {
+	var queries []doubanQuery
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16384)
+	if c.ShouldBindJSON(&queries) != nil || len(queries) == 0 || len(queries) > 12 {
+		c.JSON(400, gin.H{"error": "请提供 1 到 12 个条目"})
+		return
+	}
+	for _, q := range queries {
+		if !doubanSubjectID.MatchString(q.ID) || (q.Kind != "movie" && q.Kind != "tv") || strings.TrimSpace(q.Title) == "" || len(q.Title) > 512 {
+			c.JSON(400, gin.H{"error": "影片信息无效"})
+			return
+		}
+	}
+	tc, _ := loadTmdbClient()
+	ctx := c.Request.Context()
+	out := make([]doubanDetail, len(queries))
+	var wg sync.WaitGroup
+	for i, q := range queries {
+		wg.Add(1)
+		go func() { defer wg.Done(); out[i] = lookupDouban(ctx, tc, q) }()
+	}
+	wg.Wait()
+	c.JSON(200, gin.H{"data": out})
 }

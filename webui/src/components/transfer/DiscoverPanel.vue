@@ -171,7 +171,7 @@ onMounted(async () => {
     <div class="head">
       <HButton variant="ghost" size="sm" @click="emit('back')">
         <template #icon><ArrowLeft :size="15" /></template>
-        返回发现
+        换一部
       </HButton>
     </div>
     <HSegmented

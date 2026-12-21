@@ -99,11 +99,11 @@ watch(
 )
 
 const notes = computed(() => {
-  const out: { key: string; text: string; err: boolean }[] = []
+  const out: { key: string; text: string; err: boolean; label?: string }[] = []
   for (const s of props.sources) {
     const st = perSource.value[s.key]
     if (st?.status === 'ok' && st.note) out.push({ key: s.key, text: `${s.label}：${st.note}`, err: false })
-    if (st?.status === 'error') out.push({ key: s.key, text: `${s.label}搜索失败：${st.error}`, err: true })
+    if (st?.status === 'error') out.push({ key: s.key, label: s.label, text: st.error, err: true })
   }
   return out
 })
@@ -313,7 +313,13 @@ async function act(it: ResourceItem, strm = false) {
     </div>
 
     <!-- 触屏上没有悬停提示：来源的说明与失败原因要直接写出来 -->
-    <p v-for="n in notes" :key="n.key" class="note" :class="{ err: n.err }">{{ n.text }}</p>
+    <template v-for="n in notes" :key="n.key">
+      <details v-if="n.err" class="note">
+        <summary>{{ n.label }}暂时不可用，点击上方来源重试 · 查看详情</summary>
+        <div class="failure-detail">{{ n.text }}</div>
+      </details>
+      <p v-else class="note">{{ n.text }}</p>
+    </template>
 
     <div class="filters">
       <HSegmented v-model="kind" size="sm" :options="kindOptions" aria-label="资源类型" />
@@ -437,6 +443,8 @@ async function act(it: ResourceItem, strm = false) {
   font-size: 12px;
   color: var(--muted);
 }
+.note summary { cursor: pointer; color: var(--muted); }
+.failure-detail { overflow-wrap: anywhere; }
 .note.err {
   color: var(--danger);
 }
