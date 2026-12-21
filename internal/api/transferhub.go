@@ -48,12 +48,13 @@ import (
 // resQuery 一次按片搜索的条件。TmdbID 为 0 表示跳过了 TMDB、直接拿关键词搜：
 // 这时没有东西可比对，结果一律当作相关
 type resQuery struct {
-	TmdbID    int
-	Type      string // movie / tv；跳过 TMDB 时为空
-	Title     string
-	OrigTitle string
-	Year      string
-	names     []string // TMDB 别名与各语言译名（相关性判定用）
+	TmdbID      int
+	Type        string // movie / tv；跳过 TMDB 时为空
+	Title       string
+	OrigTitle   string
+	Year        string
+	multiSeason bool
+	names       []string // TMDB 别名与各语言译名（相关性判定用）
 }
 
 // resTags 从资源标题解析出来的画质标签（ParseResourceInfo，与洗版、重命名同一套）
@@ -214,6 +215,22 @@ func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 		note += "（" + t.Year + "）"
 	}
 	out := gyDetailItems(d)
+	if q.multiSeason {
+		var extra []seasonEntry
+		for _, candidate := range list {
+			if candidate.D != t.D || candidate.ID == t.ID {
+				continue
+			}
+			extra = append(extra, seasonEntry{candidate.ID, candidate.Title, candidate.Year, func() ([]ResourceItem, error) {
+				detail, err := gyFetchDetail(candidate)
+				if err != nil {
+					return nil, err
+				}
+				return gyDetailItems(detail), nil
+			}})
+		}
+		out, note = mergeSeasonEntries(q, t.Title, out, note, extra)
+	}
 	if len(out) == 0 {
 		note += "，暂无资源"
 	}
@@ -292,9 +309,34 @@ func mukakuResSearch(h *Handler, q resQuery) (resResult, error) {
 		}
 		return resResult{Note: fmt.Sprintf("站内搜到 %d 部影片，但片名、年份都对不上", len(videos))}, nil
 	}
-	raw, err := mukakuVideoResources(v.ID)
+	out, err := mukakuItemsFor(v.ID)
 	if err != nil {
 		return resResult{}, err
+	}
+	note := "站内影片：" + v.Title
+	if v.Years != "" {
+		note += "（" + v.Years + "）"
+	}
+	if q.multiSeason {
+		var extra []seasonEntry
+		for _, candidate := range videos {
+			if candidate.ID == v.ID {
+				continue
+			}
+			extra = append(extra, seasonEntry{strconv.FormatInt(candidate.ID, 10), candidate.Title, candidate.Years, func() ([]ResourceItem, error) { return mukakuItemsFor(candidate.ID) }})
+		}
+		out, note = mergeSeasonEntries(q, v.Title, out, note, extra)
+	}
+	if len(out) == 0 {
+		note += "，没有读到资源（站方仅对 VIP 开放资源列表，确认 Token 仍有效）"
+	}
+	return resResult{Items: out, Note: note}, nil
+}
+
+func mukakuItemsFor(id int64) ([]ResourceItem, error) {
+	raw, err := mukakuVideoResources(id)
+	if err != nil {
+		return nil, err
 	}
 	var out []ResourceItem
 	for _, r := range raw {
@@ -305,14 +347,7 @@ func mukakuResSearch(h *Handler, q resQuery) (resResult, error) {
 		ri.Kind, ri.Action, ri.Pan = resKindOf(link, "")
 		out = append(out, ri)
 	}
-	note := "站内影片：" + v.Title
-	if v.Years != "" {
-		note += "（" + v.Years + "）"
-	}
-	if len(out) == 0 {
-		note += "，没有读到资源（站方仅对 VIP 开放资源列表，确认 Token 仍有效）"
-	}
-	return resResult{Items: out, Note: note}, nil
+	return out, nil
 }
 
 // mukakuPickVideo 站内搜出来的是影片列表，挑和 TMDB 条目对得上的那一部：
@@ -901,6 +936,9 @@ func searchResources(h *Handler, key string, q resQuery, refresh bool) (resResul
 		return resResult{}, fmt.Errorf("%s", why)
 	}
 	ck := fmt.Sprintf("%s|%s|%d|%s|%s", key, q.Type, q.TmdbID, q.Title, q.Year)
+	if q.multiSeason {
+		ck += "|seasons"
+	}
 	if !refresh {
 		resCacheMu.Lock()
 		e, ok := resCache[ck]
@@ -1300,6 +1338,7 @@ func (h *Handler) TransferResources(c *gin.Context) {
 		OrigTitle: strings.TrimSpace(c.Query("original_title")), Year: strings.TrimSpace(c.Query("year")),
 	}
 	q.TmdbID, _ = strconv.Atoi(c.Query("tmdb_id"))
+	q.multiSeason = q.Type == "tv" && q.TmdbID > 0 && (key == "gy" || key == "mukaku")
 	if q.Title == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少片名"})
 		return
@@ -1572,4 +1611,71 @@ func firstNonEmptyStr(a, b string) string {
 		return a
 	}
 	return b
+}
+
+type seasonEntry struct {
+	id, title, year string
+	load            func() ([]ResourceItem, error)
+}
+
+var seasonSuffix = regexp.MustCompile("(?i)(第\\s*[0-9一二三四五六七八九十]+\\s*季|season\\s*[0-9]{1,2}\\b|s[0-9]{1,2}\\b)")
+
+func entrySeason(q resQuery, title string) string {
+	loc := seasonSuffix.FindStringIndex(title)
+	if loc == nil {
+		return ""
+	}
+	base := titleKey(title[:loc[0]])
+	if base == "" {
+		return ""
+	}
+	for _, name := range []string{q.Title, q.OrigTitle} {
+		if base == titleKey(name) {
+			label := strings.ToLower(title[loc[0]:loc[1]])
+			return resSeasonOf(strings.Join(strings.Fields(strings.Replace(label, "season", "s", 1)), ""))
+		}
+	}
+	return ""
+}
+
+// 只扩展网页手动找资源。站点按季收录时，续季年份通常与首播年不同。
+func mergeSeasonEntries(q resQuery, primary string, out []ResourceItem, note string, entries []seasonEntry) ([]ResourceItem, string) {
+	seen := map[string]bool{}
+	ids := map[string]bool{}
+	add := func(items []ResourceItem, season string) {
+		for _, it := range items {
+			if it.URL != "" && seen[it.URL] {
+				continue
+			}
+			seen[it.URL] = true
+			if it.Tags.Season == "" {
+				it.Tags.Season = season
+			}
+			out = append(out, it)
+		}
+	}
+	first := out
+	out = nil
+	add(first, entrySeason(q, primary))
+	failures := 0
+	for _, e := range entries {
+		season := entrySeason(q, e.title)
+		if season == "" || ids[e.id] || e.id == "" {
+			continue
+		}
+		if len(e.year) >= 4 && len(q.Year) == 4 && e.year[:4] < q.Year {
+			continue
+		}
+		ids[e.id] = true
+		items, err := e.load()
+		if err != nil {
+			failures++
+			continue
+		}
+		add(items, season)
+	}
+	if failures > 0 {
+		note += fmt.Sprintf("，%d 个分季条目获取失败", failures)
+	}
+	return out, note
 }

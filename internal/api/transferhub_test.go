@@ -374,3 +374,15 @@ func TestBotBoldRender(t *testing.T) {
 		t.Errorf("纯文本消息不该走 HTML: %+v", plain)
 	}
 }
+
+func TestMergeSeasonEntries(t *testing.T) {
+	q := resQuery{Title: "测试剧", OrigTitle: "Example", Year: "2020"}
+	calls := 0
+	load := func() ([]ResourceItem, error) { calls++; return []ResourceItem{{URL: "a"}, {URL: "b"}}, nil }
+	out, _ := mergeSeasonEntries(q, "测试剧 第一季", []ResourceItem{{URL: "a"}}, "", []seasonEntry{
+		{"2", "测试剧 第二季", "2024", load}, {"2", "测试剧 第二季", "2024", load}, {"3", "测试剧外传 第二季", "2024", load}, {"4", "测试剧 第三季", "2008", load},
+	})
+	if calls != 1 || len(out) != 2 || out[0].Tags.Season != "S01" || out[1].Tags.Season != "S02" || entrySeason(q, "Example Season 3") != "S03" {
+		t.Fatalf("%d %+v", calls, out)
+	}
+}
