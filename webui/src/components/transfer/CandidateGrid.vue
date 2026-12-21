@@ -1,7 +1,7 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends DiscoverCard">
 import HSpinner from '@/components/hero/HSpinner.vue'
 import PosterCard from '@/components/transfer/PosterCard.vue'
-import type { TmdbCandidate } from '@/api/resources'
+import type { DiscoverCard } from '@/api/resources'
 import type { OwnedInfo } from '@/api/transfer'
 
 /**
@@ -10,14 +10,14 @@ import type { OwnedInfo } from '@/api/transfer'
  * 选中的条目还带着原名与年份，后端拿来判断资源标题是不是这部片。
  */
 defineProps<{
-  items: TmdbCandidate[]
+  items: T[]
   owned: Record<string, OwnedInfo>
   loading?: boolean
   hint?: string
   /** 榜单里用：没有「跳过 TMDB」这回事 */
   noSkip?: boolean
 }>()
-const emit = defineEmits<{ pick: [TmdbCandidate]; skip: [] }>()
+const emit = defineEmits<{ pick: [T]; skip: [] }>()
 </script>
 
 <template>

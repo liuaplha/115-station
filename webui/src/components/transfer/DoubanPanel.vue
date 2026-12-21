@@ -1,24 +1,24 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { ArrowLeft } from '@lucide/vue'
 import HTabs from '@/components/hero/HTabs.vue'
 import HButton from '@/components/hero/HButton.vue'
-import HSpinner from '@/components/hero/HSpinner.vue'
-import PosterImage from '@/components/PosterImage.vue'
-import SectionCard from '@/components/ui/SectionCard.vue'
+import CandidateGrid from './CandidateGrid.vue'
 import { resourcesApi } from '@/api'
-import type { DoubanSubject } from '@/api/resources'
+import type { DoubanCard } from '@/api/resources'
 
-defineEmits<{ search: [string] }>()
+const props = defineProps<{ initial: string }>()
+defineEmits<{ search: [string]; back: [] }>()
+const kind = ref(props.initial.split(':')[1] ?? 'movie')
+const tag = ref(props.initial.split(':')[2] ?? '热门')
 const kinds = [{ value: 'movie', label: '电影' }, { value: 'tv', label: '剧集与综艺' }]
-const kind = ref('movie')
-const tag = ref('热门')
 const tags = ref<Record<string, string[]>>({})
 const options = computed(() => (tags.value[kind.value] ?? []).map(value => ({ value, label: value })))
-const items = ref<DoubanSubject[]>([])
-const page = ref(1)
-const more = ref(false)
+const items = ref<DoubanCard[]>([])
 const loading = ref(false)
 const error = ref('')
+const more = ref(false)
+let page = 0
 let generation = 0
 
 async function load() {
@@ -31,9 +31,11 @@ async function load() {
       if (current !== generation) return
       tags.value = d.tags
     }
-    const d = await resourcesApi.doubanDiscover(kind.value, tag.value, page.value)
+    const d = await resourcesApi.doubanCards(kind.value === 'tv' ? 'tv' : 'movie', tag.value, page + 1)
     if (current !== generation) return
-    items.value = d.data
+    const seen = new Set(items.value.map(it => it.id))
+    items.value.push(...d.data.filter(it => !seen.has(it.id)))
+    page++
     more.value = d.has_more
   } catch (e) {
     if (current === generation) error.value = e instanceof Error ? e.message : '豆瓣榜单读取失败'
@@ -41,10 +43,9 @@ async function load() {
     if (current === generation) loading.value = false
   }
 }
-
 watch(kind, () => { tag.value = '热门' }, { flush: 'sync' })
-watch([kind, tag], () => { page.value = 1 }, { flush: 'sync' })
-watch([kind, tag, page], () => {
+watch([kind, tag], () => {
+  page = 0
   items.value = []
   more.value = false
   void load()
@@ -52,60 +53,28 @@ watch([kind, tag, page], () => {
 </script>
 
 <template>
-  <SectionCard title="豆瓣榜单">
-    <template #extra><HTabs v-model="kind" :items="kinds" /></template>
+  <div class="db-panel">
+    <div class="db-head">
+      <HButton variant="ghost" size="sm" @click="$emit('back')">
+        <template #icon><ArrowLeft :size="15" /></template>返回发现
+      </HButton>
+      <HTabs v-model="kind" :items="kinds" />
+    </div>
     <HTabs v-if="options.length" v-model="tag" variant="secondary" :items="options" />
-    <div v-if="loading" class="db-state"><HSpinner size="sm" />加载豆瓣榜单…</div>
-    <div v-else-if="error" class="db-state">
-      {{ error }}
-      <HButton size="sm" variant="ghost" @click="load">重试</HButton>
+    <CandidateGrid :items="items" :owned="{}" no-skip @pick="it => $emit('search', it.title)" />
+    <div v-if="error || more || loading || !items.length" class="db-state">
+      <span v-if="error">{{ error }}</span>
+      <HButton v-if="error || more || loading" size="sm" variant="ghost" :loading="loading" @click="load">
+        {{ error ? '重试' : loading ? '加载中…' : '加载更多' }}
+      </HButton>
+      <span v-else>暂无影片</span>
     </div>
-    <div v-else-if="!items.length" class="db-state">暂无影片</div>
-    <div v-else class="db-grid">
-      <button v-for="item in items" :key="item.id" type="button" class="db-film"
-        :title="item.title" @click="$emit('search', item.title)">
-        <PosterImage :src="item.cover" no-referrer />
-        <span>{{ item.title }}</span>
-        <small>{{ item.rate ? '豆瓣 ' + item.rate : '暂无评分' }}</small>
-      </button>
-    </div>
-    <div v-if="page > 1 || more" class="db-state">
-      <HButton size="sm" variant="ghost" :disabled="loading || page === 1" @click="page--">上一页</HButton>
-      第 {{ page }} 页
-      <HButton size="sm" variant="ghost" :disabled="loading || !more" @click="page++">下一页</HButton>
-    </div>
-  </SectionCard>
+  </div>
 </template>
 
 <style scoped>
-.db-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
-  gap: 16px 12px;
-  margin-top: 14px;
-}
-.db-film {
-  text-align: left;
-  min-width: 0;
-  cursor: pointer;
-}
-.db-film span {
-  display: block;
-  margin-top: 6px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.db-film:hover, .db-film small { color: var(--accent); }
-.db-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 16px;
-  color: var(--muted);
-}
-@media (max-width: 720px) {
-  .db-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; }
-}
+.db-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.db-head, .db-state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.db-head { justify-content: space-between; }
+.db-state { justify-content: center; color: var(--muted); }
 </style>

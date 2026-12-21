@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import PosterCard from '@/components/transfer/PosterCard.vue'
 import { resourcesApi, transferApi } from '@/api'
-import type { DiscoverList, TmdbCandidate } from '@/api/resources'
+import type { DiscoverList, TmdbCandidate, DiscoverCard } from '@/api/resources'
 import type { OwnedInfo } from '@/api/transfer'
 
 /**
@@ -13,12 +13,13 @@ import type { OwnedInfo } from '@/api/transfer'
  */
 const props = defineProps<{
   list: DiscoverList
+  douban?: { kind: 'movie' | 'tv'; tag: string }
   /** 趋势类榜单给前十名标名次 */
   ranked?: boolean
 }>()
-const emit = defineEmits<{ pick: [TmdbCandidate]; more: [string] }>()
+const emit = defineEmits<{ pick: [TmdbCandidate]; more: [string]; search: [string] }>()
 
-const items = ref<TmdbCandidate[]>([])
+const items = ref<DiscoverCard[]>([])
 const owned = ref<Record<string, OwnedInfo>>({})
 const state = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 const err = ref('')
@@ -26,6 +27,12 @@ const err = ref('')
 async function load() {
   state.value = 'loading'
   try {
+    if (props.douban) {
+      const { kind, tag } = props.douban
+      items.value = (await resourcesApi.doubanCards(kind, tag, 1)).data
+      state.value = 'ready'
+      return
+    }
     const d = await resourcesApi.tmdbDiscover(props.list.key, 1)
     items.value = d.data ?? []
     state.value = 'ready'
@@ -106,7 +113,7 @@ function page(dir: 1 | -1) {
             :item="it"
             :owned="owned[`${it.media_type}:${it.id}`]"
             :rank="ranked ? i + 1 : undefined"
-            @pick="emit('pick', it)"
+            @pick="'douban' in it ? emit('search', it.title) : emit('pick', it)"
           />
         </template>
         <template v-else>

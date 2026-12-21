@@ -4,7 +4,7 @@ import { SlidersHorizontal } from '@lucide/vue'
 import DiscoverHero from '@/components/transfer/DiscoverHero.vue'
 import DiscoverRow from '@/components/transfer/DiscoverRow.vue'
 import { resourcesApi, transferApi } from '@/api'
-import type { DiscoverList, TmdbCandidate } from '@/api/resources'
+import type { DiscoverList, TmdbCandidate, DoubanCard } from '@/api/resources'
 import type { OwnedInfo } from '@/api/transfer'
 
 /**
@@ -13,7 +13,15 @@ import type { OwnedInfo } from '@/api/transfer'
  * 切来切去；现在一路往下滑就能逛完（Jellyseerr / MoviePilot「发现」首页的排法）。
  * 「查看全部」与「按条件筛选」交给上层换成整页海报墙（DiscoverPanel），那边能翻页。
  */
-const emit = defineEmits<{ pick: [TmdbCandidate]; browse: [string] }>()
+const props = defineProps<{ source: string }>()
+const doubanHero = ref<DoubanCard[]>([])
+const doubanRows = [
+  { kind: 'movie', tag: '热门', label: '热门电影' },
+  { kind: 'tv', tag: '热门', label: '热门剧集' },
+  { kind: 'movie', tag: '豆瓣高分', label: '高分电影' },
+  { kind: 'tv', tag: '国产剧', label: '国产剧' },
+] as const
+const emit = defineEmits<{ search: [string]; pick: [TmdbCandidate]; browse: [string] }>()
 
 /** 横幅取哪个榜单、放几部 */
 const HERO_LIST = 'trending_day'
@@ -28,6 +36,17 @@ const loading = ref(true)
 const err = ref('')
 
 onMounted(async () => {
+  if (props.source === 'douban') {
+    try {
+      const d = await resourcesApi.doubanCards('movie', '热门', 1)
+      doubanHero.value = d.data.slice(0, HERO_MAX)
+    } catch {
+      // 横幅保留搜索框，具体错误在对应榜单行显示。
+    } finally {
+      loading.value = false
+    }
+    return
+  }
   try {
     const d = await resourcesApi.tmdbDiscoverLists()
     lists.value = d.lists ?? []
@@ -63,10 +82,23 @@ const rows = computed(() => lists.value.filter((l) => !(hero.value.length && l.k
 
 <template>
   <div class="home">
-    <DiscoverHero :items="hero" :owned="heroOwned" :loading="loading" @pick="(c) => emit('pick', c)">
+    <DiscoverHero v-if="source === 'douban'" :items="doubanHero" :owned="{}" :loading="loading" @pick="c => emit('search', c.title)">
       <template #search><slot name="search" /></template>
     </DiscoverHero>
-    <slot name="before-lists" />
+    <DiscoverHero v-else :items="hero" :owned="heroOwned" :loading="loading" @pick="(c) => emit('pick', c)">
+      <template #search><slot name="search" /></template>
+    </DiscoverHero>
+    <template v-if="source !== 'tmdb'">
+      <DiscoverRow
+        v-for="row in doubanRows"
+        :key="row.kind + row.tag"
+        :list="{ key: 'douban:' + row.kind + ':' + row.tag, label: '豆瓣 · ' + row.label }"
+        :douban="row"
+        :ranked="row.tag === '热门'"
+        @search="title => emit('search', title)"
+        @more="key => emit('browse', key)"
+      />
+    </template>
 
     <p v-if="err" class="err">{{ err }}</p>
     <template v-else>

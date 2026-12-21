@@ -183,7 +183,7 @@ const selOwned = computed(() => {
   <div class="stack">
     <!-- 发现首页时搜索框嵌在横幅里，其余时候单独一行；同一个 v-model，切过去输入不丢 -->
     <SearchBar
-      v-if="compact || stage !== 'idle' || browse || source === 'douban'"
+      v-if="compact || stage !== 'idle' || browse"
       v-model="input"
       :busy="busy"
       :looks-like-link="looksLikeLink"
@@ -198,8 +198,7 @@ const selOwned = computed(() => {
     <div v-if="!compact" v-show="stage === 'idle'">
       <div v-show="!browse" class="stack">
         <HTabs v-model="source" :items="sourceOptions" />
-        <DoubanPanel v-if="source === 'douban'" @search="searchDouban" />
-        <DiscoverHome v-else @pick="(c) => pick(c, 'idle')" @browse="(k) => (browse = k)">
+        <DiscoverHome :key="source" :source="source" @search="searchDouban" @pick="(c) => pick(c, 'idle')" @browse="(k) => (browse = k)">
           <template #search>
             <SearchBar
               v-if="stage === 'idle' && !browse"
@@ -214,14 +213,11 @@ const selOwned = computed(() => {
               @folder="toFolder"
             />
           </template>
-          <template v-if="source === 'both'" #before-lists>
-            <DoubanPanel @search="searchDouban" />
-            <h2 class="source-heading">TMDB 榜单</h2>
-          </template>
         </DiscoverHome>
       </div>
       <SectionCard v-if="browse">
-        <DiscoverPanel :key="browse" :initial="browse" @pick="(c) => pick(c, 'idle')" @back="browse = null" />
+        <DoubanPanel v-if="browse.startsWith('douban:')" :initial="browse" @search="searchDouban" @back="browse = null" />
+        <DiscoverPanel v-else :key="browse" :initial="browse" @pick="(c) => pick(c, 'idle')" @back="browse = null" />
       </SectionCard>
     </div>
 
@@ -308,11 +304,6 @@ const selOwned = computed(() => {
 </template>
 
 <style scoped>
-.source-heading {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-}
 .stack {
   display: flex;
   flex-direction: column;

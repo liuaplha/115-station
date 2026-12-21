@@ -1,11 +1,11 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends DiscoverCard">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BellPlus, BellRing, Check, ChevronLeft, ChevronRight, Search, Star } from '@lucide/vue'
 import HButton from '@/components/hero/HButton.vue'
 import MediaTypeChip from '@/components/MediaTypeChip.vue'
 import PosterImage from '@/components/PosterImage.vue'
 import { resourcesApi } from '@/api'
-import type { TmdbCandidate } from '@/api/resources'
+import type { DiscoverCard } from '@/api/resources'
 import type { OwnedInfo } from '@/api/transfer'
 import { useSubscriptions } from '@/composables/subscriptions'
 
@@ -15,12 +15,13 @@ import { useSubscriptions } from '@/composables/subscriptions'
  * 外观与总览的影院横幅同一套（暗底、浅色字 .on-dark、背景缓慢推近），但不出血到顶栏：这里在页签里。
  */
 const props = defineProps<{
-  items: TmdbCandidate[]
+  items: T[]
   owned: Record<string, OwnedInfo>
   loading?: boolean
 }>()
-const emit = defineEmits<{ pick: [TmdbCandidate] }>()
+const emit = defineEmits<{ pick: [T] }>()
 
+const headline = computed(() => typeof props.items[0]?.id === 'string' ? '豆瓣热门电影' : '今日趋势')
 const idx = ref(0)
 const current = computed(() => props.items[idx.value])
 watch(
@@ -70,13 +71,13 @@ function onTouchEnd(e: TouchEvent) {
 }
 
 const subs = useSubscriptions()
-const sub = computed(() => (current.value ? subs.findSub(current.value.id, current.value.media_type) : null))
+const sub = computed(() => (current.value && typeof current.value.id === 'number' ? subs.findSub(current.value.id, current.value.media_type) : null))
 const subBusy = computed(() =>
   current.value ? subs.quickBusy.value.has(`${current.value.media_type}:${current.value.id}`) : false,
 )
 function onSub() {
   const c = current.value
-  if (!c) return
+  if (!c || typeof c.id === 'string') return
   if (sub.value) subs.openDetail(sub.value.id)
   else void subs.quickSubscribe(c.id, c.media_type)
 }
@@ -88,7 +89,7 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
   <section
     class="spot on-dark"
     aria-roledescription="carousel"
-    aria-label="今日趋势"
+    :aria-label="headline"
     @mouseenter="hovering = true"
     @mouseleave="hovering = false"
     @touchstart.passive="onTouchStart"
@@ -96,7 +97,8 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
   >
     <div class="spot-bg" aria-hidden="true">
       <div v-for="(it, i) in items" :key="`${it.media_type}-${it.id}`" class="bg" :class="{ on: i === idx }">
-        <img v-if="seen.has(i) && it.backdrop" :src="img(it.backdrop, 'w1280')!" alt="" decoding="async" />
+        <img v-if="seen.has(i) && typeof it.id === 'string' && it.poster" class="db-blur" :src="it.poster" alt="" />
+        <img v-else-if="seen.has(i) && it.backdrop" :src="img(it.backdrop, 'w1280')!" alt="" decoding="async" />
       </div>
       <div class="glow" />
     </div>
@@ -119,7 +121,7 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
         </div>
         <Transition v-else name="spot-text" mode="out-in">
           <div :key="`${current?.media_type}-${current?.id}`" class="spot-text" aria-live="polite">
-            <div class="eyebrow"><span class="dot-live" />今日趋势 · No.{{ idx + 1 }}</div>
+            <div class="eyebrow"><span class="dot-live" />{{ headline }} · No.{{ idx + 1 }}</div>
             <h2 class="title">{{ current?.title }}</h2>
             <div class="meta">
               <MediaTypeChip v-if="current" :type="current.media_type" />
@@ -135,7 +137,7 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
                 <template #icon><Search :size="15" /></template>
                 找资源
               </HButton>
-              <HButton variant="tertiary" :loading="subBusy" @click="onSub">
+              <HButton v-if="typeof current?.id === 'number'" variant="tertiary" :loading="subBusy" @click="onSub">
                 <template #icon>
                   <BellRing v-if="sub" :size="15" />
                   <BellPlus v-else :size="15" />
@@ -155,7 +157,7 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
             :aria-label="`${current.title}，去找资源`"
             @click="emit('pick', current)"
           >
-            <PosterImage class="poster" :src="img(current.poster, 'w342')" :alt="current.title" :icon-size="28" />
+            <PosterImage class="poster" :src="typeof current.id === 'string' ? current.poster : img(current.poster, 'w342')" :alt="current.title" :icon-size="28" />
           </button>
         </Transition>
       </div>
@@ -186,6 +188,7 @@ const img = (p: string | undefined, size: string) => (p ? resourcesApi.tmdbImage
 </template>
 
 <style scoped>
+.db-blur { filter: blur(18px); }
 .spot {
   position: relative;
   isolation: isolate;

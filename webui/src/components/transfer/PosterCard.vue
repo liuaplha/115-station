@@ -1,11 +1,11 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends DiscoverCard">
 import { computed } from 'vue'
 import MediaTypeChip from '@/components/MediaTypeChip.vue'
 import HSpinner from '@/components/hero/HSpinner.vue'
 import { BellPlus, BellRing, Check, Search, Star } from '@lucide/vue'
 import PosterImage from '@/components/PosterImage.vue'
 import { resourcesApi } from '@/api'
-import type { TmdbCandidate } from '@/api/resources'
+import type { DiscoverCard } from '@/api/resources'
 import type { OwnedInfo } from '@/api/transfer'
 import { useSubscriptions } from '@/composables/subscriptions'
 
@@ -14,17 +14,18 @@ import { useSubscriptions } from '@/composables/subscriptions'
  * 点海报 = 选定这部去各站找资源；右上角是一键订阅（订过的常亮，点了打开订阅详情）。
  */
 const props = defineProps<{
-  item: TmdbCandidate
+  item: T
   owned?: OwnedInfo
   /** 榜单行里的名次（1 起），只给前十名显示 */
   rank?: number
 }>()
-const emit = defineEmits<{ pick: [TmdbCandidate] }>()
+const emit = defineEmits<{ pick: [T] }>()
 
 const subs = useSubscriptions()
-const sub = computed(() => subs.findSub(props.item.id, props.item.media_type))
+const sub = computed(() => typeof props.item.id === 'string' ? null : subs.findSub(props.item.id, props.item.media_type))
 const busy = computed(() => subs.quickBusy.value.has(`${props.item.media_type}:${props.item.id}`))
 function onSub() {
+  if (typeof props.item.id === 'string') return
   if (sub.value) subs.openDetail(sub.value.id)
   else void subs.quickSubscribe(props.item.id, props.item.media_type)
 }
@@ -45,7 +46,7 @@ const voteTone = computed(() => {
       <div class="pc-frame">
         <PosterImage
           class="pc-poster"
-          :src="item.poster ? resourcesApi.tmdbImageUrl(item.poster, 'w342') : null"
+          :src="typeof item.id === 'string' ? item.poster : item.poster ? resourcesApi.tmdbImageUrl(item.poster, 'w342') : null"
           :alt="item.title"
           :icon-size="24"
         />
@@ -67,6 +68,7 @@ const voteTone = computed(() => {
     </button>
     <button
       type="button"
+      v-if="typeof item.id === 'number'"
       class="pc-sub"
       :class="{ on: sub }"
       :disabled="busy"

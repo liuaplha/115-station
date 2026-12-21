@@ -1,6 +1,7 @@
 package api
 
 import (
+	"115-station/internal/config"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,36 @@ type doubanTransport func(*http.Request) (*http.Response, error)
 
 func (f doubanTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
+}
+
+func TestDoubanImg(t *testing.T) {
+	old := doubanClient
+	t.Cleanup(func() { doubanClient = old })
+	calls := 0
+	doubanClient = &http.Client{Transport: doubanTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Header.Get("Referer") != "https://movie.douban.com/" || r.URL.String() != "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p123.jpg" {
+			t.Fatalf("海报请求异常 %v", r)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("\xff\xd8\xff" + strings.Repeat("x", 128)))}, nil
+	})}
+	h := &Handler{Config: &config.Config{DataDir: t.TempDir()}}
+	for _, key := range []string{"https://example.org", "1-1/../2", "9-123", "9-123"} {
+		w := httptest.NewRecorder()
+		r := gin.New()
+		r.GET("/", h.DoubanImg)
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?key="+key, nil))
+		if key == "9-123" {
+			if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" {
+				t.Fatalf("海报响应异常 %d %v", w.Code, w.Header())
+			}
+		} else if w.Code != 400 {
+			t.Fatal("未拒绝非法海报地址")
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("重复获取海报 %d 次", calls)
+	}
 }
 
 func TestDoubanDiscover(t *testing.T) {

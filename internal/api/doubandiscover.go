@@ -7,9 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +29,7 @@ var doubanTags = map[string][]string{
 	"tv":    {"热门", "国产剧", "美剧", "韩剧", "日剧", "英剧", "港剧", "日本动画", "综艺", "纪录片"},
 }
 
+const doubanAgent = "115-Station/1.0 (+https://github.com/liuaplha/115-station)"
 const doubanPageSize = 20
 
 type doubanPage struct {
@@ -60,7 +61,7 @@ func fetchDouban(ctx context.Context, key string) ([]doubanSubject, error) {
 		return nil, err
 	}
 	// 默认 Go 客户端会收到 418，显式标识应用和项目地址。
-	req.Header.Set("User-Agent", "115-Station/1.0 (+https://github.com/liuaplha/115-station)")
+	req.Header.Set("User-Agent", doubanAgent)
 	resp, err := doubanClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -73,14 +74,56 @@ func fetchDouban(ctx context.Context, key string) ([]doubanSubject, error) {
 		return nil, errors.New("豆瓣榜单响应异常")
 	}
 	for i, item := range result.Subjects {
-		u, err := url.Parse(item.Cover)
-		if err != nil || u.Scheme != "https" || !strings.HasSuffix(u.Hostname(), ".doubanio.com") {
-			result.Subjects[i].Cover = ""
+		result.Subjects[i].Cover = ""
+		if m := doubanCover.FindStringSubmatch(item.Cover); m != nil {
+			result.Subjects[i].Cover = "/api/douban/img?key=" + m[1] + "-" + m[2]
 		}
 	}
 	page.items = result.Subjects
 	page.until = time.Now().Add(30 * time.Minute)
 	return page.items, nil
+}
+
+// 图片标签不带登录令牌。公开路由只接受数字分站和海报编号，禁止任意地址和重定向。
+var doubanCover = regexp.MustCompile(`^https://img([0-9]{1,2})\.doubanio\.com/view/photo/s_ratio_poster/public/p([0-9]{1,15})\.jpg$`)
+var doubanCoverKey = regexp.MustCompile(`^([0-9]{1,2})-([0-9]{1,15})$`)
+
+func (h *Handler) DoubanImg(c *gin.Context) {
+	key := c.Query("key")
+	m := doubanCoverKey.FindStringSubmatch(key)
+	if m == nil {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	data, err := cachedImage(h.Config.DataDir, "douban", key, 0, func() ([]byte, error) {
+		imgFetchSem <- struct{}{}
+		defer func() { <-imgFetchSem }()
+		u := "https://img" + m[1] + ".doubanio.com/view/photo/s_ratio_poster/public/p" + m[2] + ".jpg"
+		req, err := http.NewRequest(http.MethodGet, u, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Referer", "https://movie.douban.com/")
+		req.Header.Set("User-Agent", doubanAgent)
+		resp, err := doubanClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, errImgUpstream
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, imgMaxBytes+1))
+		if err != nil || len(body) > imgMaxBytes || http.DetectContentType(body) != "image/jpeg" {
+			return nil, errImgUpstream
+		}
+		return body, nil
+	})
+	if err != nil {
+		imgMissing(c)
+		return
+	}
+	serveImage(c, data, tmdbImgCacheControl)
 }
 
 func (h *Handler) DoubanDiscover(c *gin.Context) {

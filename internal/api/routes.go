@@ -298,6 +298,7 @@ func SetupRoutes(r *gin.RouterGroup, db *gorm.DB, cfg *config.Config) {
 		r.GET("/embyimg", func(c *gin.Context) { h.EmbyImageProxy(c) })
 		// TMDB 海报代理（影视转存选片弹窗；<img> 标签带不了登录态，须挂公开路由）
 		r.GET("/tmdb/img", h.TmdbImg)
+		r.GET("/douban/img", h.DoubanImg)
 		// 本地片目海报缩略图（<img> 带不了登录态；靠列表接口签发的 sig 校验，见 locallib.go）
 		r.GET("/local/poster", h.LocalPoster)
 		// 封面预览（img 加载，无鉴权；仅读本地生成的封面文件）

@@ -27,6 +27,23 @@ export const doubanTags = () =>
 export const doubanDiscover = (kind: string, tag: string, page: number) =>
   http.get<{ data: DoubanSubject[]; has_more: boolean }>('/douban/discover', { params: { kind, tag, page } })
 
+// 豆瓣编号保持字符串类型，不能直接交给依赖 TMDB 编号的订阅和入库查询。
+export interface DoubanCard extends Omit<TmdbCandidate, 'id'> {
+  id: string
+  douban: true
+}
+export type DiscoverCard = TmdbCandidate | DoubanCard
+export async function doubanCards(kind: 'movie' | 'tv', tag: string, page: number) {
+  const d = await doubanDiscover(kind, tag, page)
+  return {
+    data: d.data.map((s): DoubanCard => ({
+      id: s.id, title: s.title, media_type: kind, poster: s.cover,
+      vote: Number(s.rate) || undefined, douban: true,
+    })),
+    has_more: d.has_more,
+  }
+}
+
 export const tmdbSearch = (query: string) =>
   http.get<{ data?: TmdbCandidate[]; hint?: string }>('/tmdb/search', { params: { query } })
 
