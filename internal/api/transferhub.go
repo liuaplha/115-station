@@ -24,6 +24,7 @@ package api
 //   - RE0 解锁花积分：只有前端二次确认后带 confirm=true 才解锁，机器人不走解锁。
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -184,10 +185,6 @@ func gyReady() string {
 	return ""
 }
 
-func gyLogSeasonDetail(t gyTitle, season string, d *gyDetail, n int) {
-	log.Printf("[观影分季] %s/%s %s 接口码=%d 磁力=%d 网盘=%d 解析=%d", t.D, t.ID, season, d.Code, len(d.Downlist.List.M), len(d.Panlist.URL), n)
-}
-
 func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 	if q.TmdbID == 0 {
 		return gyResSearchKeyword(q)
@@ -233,7 +230,7 @@ func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 		if len(seasons) > 0 {
 			note += fmt.Sprintf("，站内关联 %d 季", len(seasons))
 		}
-		gyLogSeasonDetail(*t, seasons[t.ID], d, len(out))
+		gyLogSeasonDetail(*t, firstNonEmptyStr(seasons[t.ID], entrySeason(q, t.Title)), d, out)
 		for i := range out {
 			out[i].gySeason = seasons[t.ID]
 		}
@@ -253,7 +250,7 @@ func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 					return nil, err
 				}
 				items := gyDetailItems(detail)
-				gyLogSeasonDetail(candidate, seasons[candidate.ID], detail, len(items))
+				gyLogSeasonDetail(candidate, firstNonEmptyStr(seasons[candidate.ID], entrySeason(q, candidate.Title)), detail, items)
 				for i := range items {
 					items[i].gySeason = seasons[candidate.ID]
 				}
@@ -798,6 +795,7 @@ func washStrategyForType(mediaType string) *washStrategy {
 func resNormalize(q resQuery, items []ResourceItem) []ResourceItem {
 	out := items[:0]
 	re0Base := ""
+	var stats map[string]*gyFilterStats
 	for _, it := range items {
 		if it.Source == "re0" && re0Base == "" {
 			re0Base = re0NormalizeBase(loadRe0Cfg().BaseURL)
@@ -805,7 +803,14 @@ func resNormalize(q resQuery, items []ResourceItem) []ResourceItem {
 		it.Page = resPageURL(it, re0Base)
 		// 其他网盘（百度 / 迅雷 / UC …）只能打开原链接手动处理，本站转存不了，
 		// 维护者要求不列（2026-10-14）；RE0 上非 115 的资源解锁了也一样没用
-		if it.Kind == "pan" || removedCloudResource(it.Pan, it.URL) {
+		removed := it.Kind == "pan" || removedCloudResource(it.Pan, it.URL)
+		if q.multiSeason && it.Source == "gy" {
+			if stats == nil {
+				stats = map[string]*gyFilterStats{}
+			}
+			gyCountFilter(stats, it, removed)
+		}
+		if removed {
 			continue
 		}
 		// 来源自己给的标签（RE0 的字幕语言、TG 的话题标签）只补标题里解析不出来的
@@ -825,6 +830,9 @@ func resNormalize(q resQuery, items []ResourceItem) []ResourceItem {
 		it.Relevant = it.gySeason != "" || resByTmdb(it.Source) || resRelevant(q, it.Title) // RE0 / 癫影本来就是按 TMDB 条目查的
 		it.Rank = resWashRank(q.Type, it.Title)
 		out = append(out, it)
+	}
+	for season, st := range stats {
+		log.Printf("[观影分季] %s 过滤前=%d 过滤移除=%d 移除类型=%v 保留=%d 保留类型=%v", season, st.total, st.removed, st.drop, st.total-st.removed, st.keep)
 	}
 	return out
 }
@@ -1692,8 +1700,16 @@ func mergeSeasonEntries(q resQuery, primary string, out []ResourceItem, note str
 	seen := map[string]bool{}
 	ids := map[string]bool{}
 	add := func(items []ResourceItem, season string) {
+		start := len(out)
+		var duplicates map[string]int
 		for _, it := range items {
 			if it.URL != "" && seen[it.URL] {
+				if it.Source == "gy" {
+					if duplicates == nil {
+						duplicates = map[string]int{}
+					}
+					duplicates[gyResourceType(it)]++
+				}
 				continue
 			}
 			seen[it.URL] = true
@@ -1701,6 +1717,9 @@ func mergeSeasonEntries(q resQuery, primary string, out []ResourceItem, note str
 				it.Tags.Season = season
 			}
 			out = append(out, it)
+		}
+		if len(items) > 0 && items[0].Source == "gy" {
+			log.Printf("[观影分季] %s 去重前=%d 去重移除=%d 重复类型=%v 去重后=%d", cmp.Or(items[0].gySeason, season, "未标季"), len(items), len(items)-(len(out)-start), duplicates, len(out)-start)
 		}
 	}
 	first := out
