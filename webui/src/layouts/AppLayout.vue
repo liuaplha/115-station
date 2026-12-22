@@ -170,7 +170,7 @@ function onAccount(key: string) {
       </main>
     </div>
 
-    <HModal v-model:show="searchOpen" title="搜索电影、剧集" width="960px">
+    <HModal v-model:show="searchOpen" centered close-on-blank title="搜索电影、剧集" width="960px">
       <SearchTab compact />
     </HModal>
     <SubDetailHost />

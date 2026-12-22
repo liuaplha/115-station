@@ -193,9 +193,9 @@ const kindOptions = computed(() => {
 const summary = computed(() => [
   kind.value === 'download' ? '磁力 / ed2k' : kind.value === 'share115' ? '115 分享' : '',
   pix.value !== 'all' && PIX_OPTIONS.find(o => o.value === pix.value)?.label,
-  zhOnly.value && '只看中字',
+  zhOnly.value && '中字',
   sortKey.value !== 'recommend' && SORT_OPTIONS.find(o => o.value === sortKey.value)?.label,
-].filter(Boolean).join(' · '))
+].filter(Boolean))
 
 function toggleSource(key: SourceKey) {
   onlySource.value = onlySource.value === key ? '' : key
@@ -308,7 +308,7 @@ async function act(it: ResourceItem, strm = false) {
 </script>
 
 <template>
-  <SectionCard title="各站资源">
+  <SectionCard class="resources" title="各站资源">
     <template v-if="mobile" #extra>
       <HButton variant="ghost" size="sm" class="refresh" :disabled="loadingCount > 0" @click="loadAll(true)">
         <template #icon><RefreshCw :size="13" /></template>
@@ -353,18 +353,20 @@ async function act(it: ResourceItem, strm = false) {
 
       <div class="filters">
         <template v-if="mobile">
-          <HButton size="sm" :variant="summary ? 'secondary' : 'ghost'" @click="filterOpen = true">
+          <HButton size="sm" :variant="summary.length ? 'secondary' : 'ghost'" @click="filterOpen = true">
             <template #icon><SlidersHorizontal :size="15" /></template>
             筛选
           </HButton>
-          <button v-if="summary" type="button" class="summary" @click="filterOpen = true">{{ summary }}</button>
+          <button v-if="summary.length" type="button" class="summary" :aria-label="summary.join('，')" @click="filterOpen = true">
+            <span v-for="label in summary" :key="String(label)">{{ label }}</span>
+          </button>
           <div v-if="isTv && seasonOptions.length > 1" class="w-season">
             <HSelect v-model="season" :options="seasonOptions" aria-label="季" />
           </div>
         </template>
         <component
           :is="mobile ? HModal : 'div'"
-          v-bind="mobile ? { title: '资源筛选', show: filterOpen, description: '仅对本次搜索生效。默认值可在「搜索设置」中修改。' } : { class: 'inline-controls' }"
+          v-bind="mobile ? { title: '资源筛选', closeOnBlank: true, show: filterOpen, description: '仅对本次搜索生效。默认值可在「搜索设置」中修改。' } : { class: 'inline-controls' }"
           @update:show="filterOpen = $event"
         >
           <div :class="mobile ? 'sheet-controls' : 'inline-controls'">
@@ -556,11 +558,23 @@ async function act(it: ResourceItem, strm = false) {
 }
 .sheet-controls .w-sort { width: 100%; }
 .summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex: 1;
   min-width: 0;
-  text-align: left;
-  color: var(--accent);
-  font-size: 13px;
+  min-height: 36px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.summary span {
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: var(--default);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
 }
 @media (max-width: 720px) {
   .src-bar {
@@ -569,8 +583,14 @@ async function act(it: ResourceItem, strm = false) {
     padding: 3px;
   }
   .src-bar > * { flex-shrink: 0; white-space: nowrap; }
-  .w-season { margin-left: auto; flex: 0 0 104px; }
+  .resources :deep(.section-head) { align-items: center; flex-wrap: nowrap; }
+  .w-season { margin-left: auto; flex: 0 0 88px; min-width: 0; }
+  /* HeroUI 的选择框和触发器各有最小宽度，窄屏需要同时解除。 */
+  .w-season :deep(.select), .w-season :deep(.h-select-trigger) {
+    min-width: 0;
+    width: 100%;
+  }
+  .w-season :deep(.h-select-trigger) { padding-inline: 8px; font-size: 13px; }
   .filters { gap: 6px; flex-wrap: nowrap; }
-  .summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 </style>
