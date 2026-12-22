@@ -8,6 +8,7 @@ import HButton from '@/components/hero/HButton.vue'
 import { ArrowLeft, Compass, BellPlus, BellRing, Check, SlidersHorizontal, Star } from '@lucide/vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import PosterImage from '@/components/PosterImage.vue'
+import SkipTmdbButton from '@/components/transfer/SkipTmdbButton.vue'
 import CandidateGrid from '@/components/transfer/CandidateGrid.vue'
 import HTabs from '@/components/hero/HTabs.vue'
 import DoubanPanel from '@/components/transfer/DoubanPanel.vue'
@@ -63,7 +64,7 @@ const stage = ref<'idle' | 'pick' | 'resources'>('idle')
 const cands = ref<TmdbCandidate[]>([])
 const candHint = ref('')
 const owned = ref<Record<string, OwnedInfo>>({})
-const selected = ref<{ query: ResourceQuery; cand?: TmdbCandidate } | null>(null)
+const selected = ref<{ query: ResourceQuery; cand?: TmdbCandidate; keyword?: string } | null>(null)
 // 从哪儿点进来的：「换一部」回到榜单还是搜索结果
 const from = ref<'pick' | 'idle'>('pick')
 // 发现首页点了「查看全部」/「按条件筛选」：换成那个榜单的整页海报墙（null = 首页）
@@ -163,7 +164,7 @@ async function searchTmdb(q: string, card?: DiscoverCard) {
       if (info?.year) card.year = info.year
       if (info?.match) {
         owned.value = info.owned ? { [info.match.media_type + ':' + info.match.id]: info.owned } : {}
-        pick(info.match)
+        pick(info.match, 'pick', q)
         return
       }
     }
@@ -175,7 +176,7 @@ async function searchTmdb(q: string, card?: DiscoverCard) {
     cands.value = exact.length ? exact : sameKind
     if (!cands.value.length) candHint.value = d.hint || `TMDB 里没有找到「${q}」`
     if (cands.value.length === 1) {
-      if (!card?.year || exact.length) pick(cands.value[0])
+      if (!card?.year || exact.length) pick(cands.value[0], 'pick', q)
       else candHint.value = '年份或片名与豆瓣不一致，请核对后选择'
     }
     if (cands.value.length) {
@@ -195,7 +196,7 @@ async function searchTmdb(q: string, card?: DiscoverCard) {
   }
 }
 
-function pick(c: TmdbCandidate, origin: 'pick' | 'idle' = 'pick') {
+function pick(c: TmdbCandidate, origin: 'pick' | 'idle' = 'pick', keyword?: string) {
   const replace = busy.value
   if (!replace) remember()
   if (origin === 'idle') {
@@ -206,7 +207,7 @@ function pick(c: TmdbCandidate, origin: 'pick' | 'idle' = 'pick') {
     }).catch(() => {})
   }
   from.value = origin
-  selected.value = selection(c)
+  selected.value = { ...selection(c), keyword: origin === 'pick' && cands.value.length <= 1 ? keyword ?? input.value.trim() : undefined }
   stage.value = 'resources'
   visit(replace)
 }
@@ -240,13 +241,16 @@ function subLabel(s: Subscription) {
 }
 
 function skipTmdb() {
-  const kw = input.value.trim()
+  // 自动命中后沿用本次搜索词，避免把 TMDB 规范片名或尚未提交的输入带到各站。
+  const original = selected.value?.keyword
+  const kw = original || input.value.trim()
   if (!kw) return
   remember()
+  input.value = kw
   selected.value = { query: { title: kw } }
   from.value = 'pick'
   stage.value = 'resources'
-  visit()
+  visit(!!original)
 }
 
 const returnsToPicker = computed(() =>
@@ -428,6 +432,7 @@ const selOwned = computed(() => {
           </div>
         </div>
       </section>
+      <SkipTmdbButton v-if="selected.keyword" :keyword="selected.keyword" @click="skipTmdb" />
       <SectionCard title="各站资源">
         <ResourcePanel :query="selected.query" :sources="sources" />
       </SectionCard>

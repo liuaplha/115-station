@@ -122,14 +122,19 @@ func (j *gyJar) Cookies(u *url.URL) []*http.Cookie {
 	return out
 }
 
+// 各请求仍使用独立的 Cookie Jar，仅复用到观影的空闲连接，避免每次重新握手。
+var gyTransport = &http.Transport{
+	TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+	IdleConnTimeout: 60 * time.Second,
+	MaxIdleConns:    8,
+}
+
 // gyClient 带 Jar 的 HTTP 客户端
 func gyClient(jar *gyJar) *http.Client {
 	return &http.Client{
-		Timeout: 20 * time.Second,
-		Jar:     jar,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-		},
+		Timeout:   20 * time.Second,
+		Jar:       jar,
+		Transport: gyTransport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return fmt.Errorf("重定向过多")

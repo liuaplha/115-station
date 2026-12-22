@@ -24,7 +24,6 @@ package api
 //   - RE0 解锁花积分：只有前端二次确认后带 confirm=true 才解锁，机器人不走解锁。
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,6 +54,7 @@ type resQuery struct {
 	OrigTitle   string
 	Year        string
 	multiSeason bool
+	aliases     *resAliasLookup
 	names       []string // TMDB 别名与各语言译名（相关性判定用）
 }
 
@@ -189,51 +189,48 @@ func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 	if q.TmdbID == 0 {
 		return gyResSearchKeyword(q)
 	}
-	list, err := gySearchTitles(q.Title)
-	if err != nil {
-		return resResult{}, err
+	var plan *gySearchPlan
+	if q.multiSeason {
+		plan = gyRecentPlan(q)
 	}
-	t := gyPickTitle(q, list)
-	if t == nil && q.OrigTitle != "" && titleKey(q.OrigTitle) != titleKey(q.Title) {
-		more, err := gySearchTitles(q.OrigTitle)
+	if plan == nil {
+		list, t, err := gyFindTitle(q)
 		if err != nil {
 			return resResult{}, err
 		}
-		list = append(list, more...)
-		t = gyPickTitle(q, list)
-	}
-	if t == nil {
-		if len(list) == 0 {
-			return resResult{}, nil
+		if t == nil {
+			if len(list) == 0 {
+				return resResult{}, nil
+			}
+			return resResult{Note: fmt.Sprintf("站内搜到 %d 部影片，但类型、片名、年份都对不上", len(list))}, nil
 		}
-		return resResult{Note: fmt.Sprintf("站内搜到 %d 部影片，但类型、片名、年份都对不上", len(list))}, nil
+		plan = &gySearchPlan{title: *t, list: list}
 	}
-	d, err := gyFetchDetail(*t)
-	if err != nil {
-		return resResult{}, err
+	t := plan.title
+	list := plan.list
+	details := gyFetchSeasons(q, plan)
+	seasons := plan.seasons
+	main := details[t.ID]
+	if main.err != nil {
+		return resResult{}, main.err
 	}
 	note := "站内影片：" + t.Title
 	if t.Year != "" {
 		note += "（" + t.Year + "）"
 	}
-	out := gyDetailItems(d)
+	out := gyDetailItems(main.detail)
 	if q.multiSeason {
 		var extra []seasonEntry
-		page, pageErr := gyGet("/" + t.D + "/" + url.PathEscape(t.ID))
-		if pageErr != nil {
+		if plan.failed {
 			note += "，季数列表读取失败，已按片名匹配"
 		}
-		seasons := gySeasonOptions(page, *t)
-		// 只记录站内条目编号和数量，避免把登录信息或分享链接写入日志。
-		raw, hasDetail := gyObjJSON(page, "d")
-		log.Printf("[观影分季] %s/%s 详情请求成功=%t 详情数据=%t 分季字段=%t 识别=%v", t.D, t.ID, pageErr == nil, hasDetail, strings.Contains(raw, `"xle"`), seasons)
 		if len(seasons) > 0 {
 			note += fmt.Sprintf("，站内关联 %d 季", len(seasons))
 		}
-		gyLogSeasonDetail(*t, firstNonEmptyStr(seasons[t.ID], entrySeason(q, t.Title)), d, out)
 		for i := range out {
 			out[i].gySeason = seasons[t.ID]
 		}
+		list = slices.Clone(list)
 		for id := range seasons {
 			if id != t.ID {
 				list = append(list, gyTitle{D: t.D, ID: id})
@@ -244,13 +241,14 @@ func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 				continue
 			}
 			extra = append(extra, seasonEntry{candidate.ID, candidate.Title, candidate.Year, func() ([]ResourceItem, error) {
-				detail, err := gyFetchDetail(candidate)
-				if err != nil {
-					log.Printf("[观影分季] %s/%s %s 资源请求失败或响应无法解析", candidate.D, candidate.ID, seasons[candidate.ID])
-					return nil, err
+				result, ok := details[candidate.ID]
+				if !ok {
+					result.detail, result.err = gyFetchDetail(candidate)
 				}
-				items := gyDetailItems(detail)
-				gyLogSeasonDetail(candidate, firstNonEmptyStr(seasons[candidate.ID], entrySeason(q, candidate.Title)), detail, items)
+				if result.err != nil {
+					return nil, result.err
+				}
+				items := gyDetailItems(result.detail)
 				for i := range items {
 					items[i].gySeason = seasons[candidate.ID]
 				}
@@ -688,6 +686,12 @@ func resParseTime(s string) int64 {
 // allNames 比对用的全部片名：标题、原名、TMDB 别名与译名（结尾的「(2011)」去掉，同 resTrimTitleYear）
 func (q resQuery) allNames() []string {
 	out := []string{resTrimTitleYear(q.Title), resTrimTitleYear(q.OrigTitle)}
+	if q.aliases != nil {
+		<-q.aliases.done
+		if q.aliases.names != nil {
+			q.names = q.aliases.names
+		}
+	}
 	for _, n := range q.names {
 		out = append(out, resTrimTitleYear(n))
 	}
@@ -795,7 +799,6 @@ func washStrategyForType(mediaType string) *washStrategy {
 func resNormalize(q resQuery, items []ResourceItem) []ResourceItem {
 	out := items[:0]
 	re0Base := ""
-	var stats map[string]*gyFilterStats
 	for _, it := range items {
 		if it.Source == "re0" && re0Base == "" {
 			re0Base = re0NormalizeBase(loadRe0Cfg().BaseURL)
@@ -803,14 +806,7 @@ func resNormalize(q resQuery, items []ResourceItem) []ResourceItem {
 		it.Page = resPageURL(it, re0Base)
 		// 其他网盘（百度 / 迅雷 / UC …）只能打开原链接手动处理，本站转存不了，
 		// 维护者要求不列（2026-10-14）；RE0 上非 115 的资源解锁了也一样没用
-		removed := it.Kind == "pan" || removedCloudResource(it.Pan, it.URL)
-		if q.multiSeason && it.Source == "gy" {
-			if stats == nil {
-				stats = map[string]*gyFilterStats{}
-			}
-			gyCountFilter(stats, it, removed)
-		}
-		if removed {
+		if it.Kind == "pan" || removedCloudResource(it.Pan, it.URL) {
 			continue
 		}
 		// 来源自己给的标签（RE0 的字幕语言、TG 的话题标签）只补标题里解析不出来的
@@ -830,9 +826,6 @@ func resNormalize(q resQuery, items []ResourceItem) []ResourceItem {
 		it.Relevant = it.gySeason != "" || resByTmdb(it.Source) || resRelevant(q, it.Title) // RE0 / 癫影本来就是按 TMDB 条目查的
 		it.Rank = resWashRank(q.Type, it.Title)
 		out = append(out, it)
-	}
-	for season, st := range stats {
-		log.Printf("[观影分季] %s 过滤前=%d 过滤移除=%d 移除类型=%v 保留=%d 保留类型=%v", season, st.total, st.removed, st.drop, st.total-st.removed, st.keep)
 	}
 	return out
 }
@@ -941,16 +934,38 @@ func resSortDefault(items []ResourceItem) {
 
 // ==================== 搜索入口（网页与机器人共用） ====================
 
-// resQueryFor 补上 TMDB 别名与译名（30 分钟缓存，见 detailOf）。取不到不影响搜索，只是相关性判定少几个名字
+// 各站可以先按规范片名搜索，只有比对候选时才需要等译名。并发请求共享同一次详情查询。
+type resAliasLookup struct {
+	done  chan struct{}
+	names []string
+}
+
+var resAliasFlights sync.Map
+
 func resQueryFor(q resQuery) resQuery {
 	q.Title, q.OrigTitle = resTrimTitleYear(q.Title), resTrimTitleYear(q.OrigTitle)
 	if q.TmdbID == 0 || (q.Type != "movie" && q.Type != "tv") {
 		return q
 	}
-	if tc, err := loadTmdbClient(); err == nil {
-		if d, err := tc.detailOf(q.Type, q.TmdbID); err == nil && d != nil {
-			q.names = d.Names
-		}
+	tc, err := loadTmdbClient()
+	if err != nil {
+		return q
+	}
+	key := struct {
+		base, language, kind string
+		id                   int
+	}{tc.APIURL, tc.Language, q.Type, q.TmdbID}
+	v, loaded := resAliasFlights.LoadOrStore(key, &resAliasLookup{done: make(chan struct{})})
+	lookup := v.(*resAliasLookup)
+	q.aliases = lookup
+	if !loaded {
+		go func() {
+			defer resAliasFlights.Delete(key)
+			defer close(lookup.done)
+			if d, err := tc.detailOf(key.kind, key.id); err == nil && d != nil {
+				lookup.names = d.Names
+			}
+		}()
 	}
 	return q
 }
@@ -986,32 +1001,19 @@ func searchResources(h *Handler, key string, q resQuery, refresh bool) (resResul
 		e, ok := resCache[ck]
 		resCacheMu.Unlock()
 		if ok && time.Since(e.at) < resCacheTTL {
-			if key == "gy" && q.multiSeason {
-				log.Printf("[观影分季] TMDB=%d 命中缓存，返回 %d 条", q.TmdbID, len(e.r.Items))
-			}
 			r := resResult{Items: append([]ResourceItem(nil), e.r.Items...), Note: e.r.Note}
 			resMarkSubmitted(h.DB, r.Items) // 提交状态每次现查：刚提交完回来要能看到
 			return r, nil
 		}
 	}
-	q = resQueryFor(q)
+	if !resByTmdb(key) {
+		q = resQueryFor(q)
+	}
 	r, err := src.search(h, q)
 	if err != nil {
 		return resResult{}, err
 	}
-	before := len(r.Items)
 	r.Items = resNormalize(q, r.Items)
-	if key == "gy" && q.multiSeason {
-		counts := map[string]int{}
-		for _, it := range r.Items {
-			season := it.Tags.Season
-			if season == "" {
-				season = "未标季"
-			}
-			counts[season]++
-		}
-		log.Printf("[观影分季] TMDB=%d 去重后=%d 过滤后=%d 返回=%v", q.TmdbID, before, len(r.Items), counts)
-	}
 	resSortDefault(r.Items)
 	resCacheMu.Lock()
 	if len(resCache) > 200 {
@@ -1700,16 +1702,8 @@ func mergeSeasonEntries(q resQuery, primary string, out []ResourceItem, note str
 	seen := map[string]bool{}
 	ids := map[string]bool{}
 	add := func(items []ResourceItem, season string) {
-		start := len(out)
-		var duplicates map[string]int
 		for _, it := range items {
 			if it.URL != "" && seen[it.URL] {
-				if it.Source == "gy" {
-					if duplicates == nil {
-						duplicates = map[string]int{}
-					}
-					duplicates[gyResourceType(it)]++
-				}
 				continue
 			}
 			seen[it.URL] = true
@@ -1717,9 +1711,6 @@ func mergeSeasonEntries(q resQuery, primary string, out []ResourceItem, note str
 				it.Tags.Season = season
 			}
 			out = append(out, it)
-		}
-		if len(items) > 0 && items[0].Source == "gy" {
-			log.Printf("[观影分季] %s 去重前=%d 去重移除=%d 重复类型=%v 去重后=%d", cmp.Or(items[0].gySeason, season, "未标季"), len(items), len(items)-(len(out)-start), duplicates, len(out)-start)
 		}
 	}
 	first := out

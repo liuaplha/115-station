@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="T extends DiscoverCard">
+import SkipTmdbButton from './SkipTmdbButton.vue'
 import HSpinner from '@/components/hero/HSpinner.vue'
 import PosterCard from '@/components/transfer/PosterCard.vue'
 import type { DiscoverCard } from '@/api/resources'
@@ -35,9 +36,7 @@ const emit = defineEmits<{ pick: [T]; skip: [] }>()
         />
       </div>
     </template>
-    <button v-if="!loading && !noSkip" type="button" class="skip" @click="emit('skip')">
-      TMDB 里没有？跳过 TMDB，直接用关键词搜各站
-    </button>
+    <SkipTmdbButton v-if="!loading && !noSkip" @click="emit('skip')" />
   </div>
 </template>
 
@@ -67,15 +66,5 @@ const emit = defineEmits<{ pick: [T]; skip: [] }>()
     grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
     gap: 16px 10px;
   }
-}
-.skip {
-  all: unset;
-  align-self: flex-start;
-  font-size: 12.5px;
-  color: var(--accent);
-  cursor: pointer;
-}
-.skip:hover {
-  text-decoration: underline;
 }
 </style>

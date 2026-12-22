@@ -34,7 +34,7 @@ const { current: subdir } = useStagingSubs()
 const shareStrm = useShareStrm()
 
 type SourceState =
-  | { status: 'loading' }
+  | { status: 'loading'; items: ResourceItem[]; note?: string }
   | { status: 'ok'; items: ResourceItem[]; note?: string }
   | { status: 'error'; error: string }
   | { status: 'unavailable'; reason: string }
@@ -52,7 +52,11 @@ const onlySource = ref<SourceKey | ''>('')
 let generation = 0
 
 async function loadSource(key: SourceKey, gen: number, refresh: boolean) {
-  perSource.value[key] = { status: 'loading' }
+  // 同一部片刷新时保留上一批结果；切换影片时 loadAll 会先清空。
+  const previous = perSource.value[key]
+  perSource.value[key] = refresh && previous?.status === 'ok'
+    ? { ...previous, status: 'loading' }
+    : { status: 'loading', items: [] }
   try {
     const d = await transferApi.resources(key, props.query, refresh)
     if (gen !== generation) return
@@ -67,7 +71,7 @@ async function loadSource(key: SourceKey, gen: number, refresh: boolean) {
 
 function loadAll(refresh = false) {
   const gen = ++generation
-  perSource.value = {}
+  if (!refresh) perSource.value = {}
   for (const s of props.sources) {
     if (!s.enabled) perSource.value[s.key] = { status: 'off' }
     else if (s.reason) perSource.value[s.key] = { status: 'unavailable', reason: s.reason }
@@ -102,7 +106,7 @@ const notes = computed(() => {
   const out: { key: string; text: string; err: boolean; label?: string }[] = []
   for (const s of props.sources) {
     const st = perSource.value[s.key]
-    if (st?.status === 'ok' && st.note) out.push({ key: s.key, text: `${s.label}：${st.note}`, err: false })
+    if ((st?.status === 'ok' || st?.status === 'loading') && st.note) out.push({ key: s.key, text: `${s.label}：${st.note}`, err: false })
     if (st?.status === 'error') out.push({ key: s.key, label: s.label, text: st.error, err: true })
   }
   return out
@@ -112,7 +116,7 @@ const loadingCount = computed(() => Object.values(perSource.value).filter((s) =>
 
 const allItems = computed(() => {
   const out: ResourceItem[] = []
-  for (const s of Object.values(perSource.value)) if (s.status === 'ok') out.push(...s.items)
+  for (const s of Object.values(perSource.value)) if (s.status === 'ok' || s.status === 'loading') out.push(...s.items)
   return out
 })
 
@@ -153,7 +157,7 @@ const irrelevantList = computed(() => filtered.value.filter((it) => !it.relevant
 
 function countOf(key: SourceKey) {
   const s = perSource.value[key]
-  return s?.status === 'ok' ? s.items.filter((it) => it.relevant && passFilters(it)).length : 0
+  return s?.status === 'ok' || s?.status === 'loading' ? s.items.filter((it) => it.relevant && passFilters(it)).length : 0
 }
 
 const kindOptions = computed(() => {
@@ -308,7 +312,7 @@ async function act(it: ResourceItem, strm = false) {
       </HTooltip>
       <HButton variant="ghost" size="sm" class="refresh" :disabled="loadingCount > 0" @click="loadAll(true)">
         <template #icon><RefreshCw :size="13" /></template>
-        重新搜索
+        {{ loadingCount ? '搜索中…' : '重新搜索' }}
       </HButton>
     </div>
 

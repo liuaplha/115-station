@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -54,7 +55,14 @@ func TestGyRawSeasonOptions(t *testing.T) {
 
 func TestGyLinkedSearch(t *testing.T) {
 	newTestDB(t, "linkedgy.db")
+	var metadata, resources atomic.Int32
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/res/") {
+			resources.Add(1)
+		} else {
+			metadata.Add(1)
+		}
+		time.Sleep(50 * time.Millisecond)
 		switch r.URL.Path {
 		case "/search":
 			io.WriteString(w, `<script>_obj.search={"l":{"title":["信号"],"year":[2016],"d":["tv"],"i":["pel8"]}};</script>`)
@@ -76,6 +84,7 @@ func TestGyLinkedSearch(t *testing.T) {
 	gyCfgMu.Unlock()
 	defer func() { gyCfgMu.Lock(); gyCfgV, gyCfgAt = old, at; gyCfgMu.Unlock() }()
 	q := resQuery{Type: "tv", TmdbID: 1, Title: "信号", Year: "2016", multiSeason: true}
+	start := time.Now()
 	r, err := gyResSearch(nil, q)
 	if err != nil {
 		t.Fatal(err)
@@ -86,5 +95,12 @@ func TestGyLinkedSearch(t *testing.T) {
 	items := resNormalize(q, r.Items)
 	if len(items) != 2 || items[0].Tags.Season != "S01" || items[1].Tags.Season != "S02" || !items[1].Relevant {
 		t.Fatalf("%s %+v", r.Note, items)
+	}
+	t.Log("首次搜索", time.Since(start))
+	start = time.Now()
+	again, err := gyResSearch(nil, q)
+	t.Log("重新搜索", time.Since(start))
+	if err != nil || len(again.Items) != 2 || metadata.Load() != 2 || resources.Load() != 4 {
+		t.Fatalf("重复搜索异常 metadata=%d resources=%d err=%v", metadata.Load(), resources.Load(), err)
 	}
 }
