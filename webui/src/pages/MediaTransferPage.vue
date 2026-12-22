@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import HTabs from '@/components/hero/HTabs.vue'
+import SearchSettings from './transfer/SearchSettings.vue'
 import SearchTab from './transfer/SearchTab.vue'
 import SubsTab from './transfer/SubsTab.vue'
 import LinkTab from './transfer/LinkTab.vue'
@@ -11,7 +12,7 @@ import { useTabQuery } from '@/composables/useTabQuery'
 import { useQueueStore } from '@/stores/queue'
 
 /**
- * 发现与订阅（2026-10-08 起含资源订阅）：找资源 / 订阅 / 链接转存 / 资源来源 / 订阅设置。
+ * 发现与订阅（2026-10-08 起含资源订阅）：找资源 / 订阅 / 链接转存 / 资源来源 / 搜索设置 / 订阅设置。
  * 原来订阅是单独一页，新建订阅却得回这边找资源里点，两页来回跳；现在找资源里选中一部
  * 就能订阅、订阅过的在原地打开详情抽屉。设置分两个页签：「资源来源」（默认转存库与各来源）、
  * 「订阅设置」，各自左边列小节、右边一次一张，不用整页长滚。
@@ -51,6 +52,7 @@ const TABS = computed(() => [
   { value: 'subs', label: '订阅', count: subs.counts.value.active + subs.counts.value.stalled },
   { value: 'link', label: '链接转存' },
   { value: 'sources', label: '资源来源' },
+  { value: 'search-settings', label: '搜索设置' },
   { value: 'subset', label: '订阅设置' },
 ])
 
@@ -78,6 +80,7 @@ onBeforeUnmount(() => {
     <SubsTab v-if="tab === 'subs'" @create="tab = 'search'" />
     <LinkTab v-if="tab === 'link'" />
     <SettingsTab v-if="tab === 'sources'" part="sources" />
+    <SearchSettings v-if="tab === 'search-settings'" />
     <SettingsTab v-if="tab === 'subset'" part="subs" />
   </div>
 </template>

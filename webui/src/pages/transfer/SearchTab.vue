@@ -433,9 +433,7 @@ const selOwned = computed(() => {
         </div>
       </section>
       <SkipTmdbButton v-if="selected.keyword" :keyword="selected.keyword" @click="skipTmdb" />
-      <SectionCard title="各站资源">
-        <ResourcePanel :query="selected.query" :sources="sources" />
-      </SectionCard>
+      <ResourcePanel :query="selected.query" :sources="sources" />
     </template>
     <SubscribeDialog v-model:show="subOpen" :target="subTarget" @saved="subs.load()" />
   </div>

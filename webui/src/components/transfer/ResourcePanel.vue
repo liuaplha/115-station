@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch, toRefs } from 'vue'
 import { useRouter } from 'vue-router'
 import HButton from '@/components/hero/HButton.vue'
 import HSegmented from '@/components/hero/HSegmented.vue'
@@ -15,8 +15,11 @@ import type { ResourceItem, ResourceQuery, SourceKey, TransferSource } from '@/a
 import { useFeedback } from '@/composables/useFeedback'
 import { useStagingSubs } from '@/composables/stagingSubs'
 import { useShareStrm } from '@/composables/shareStrm'
-import { SOURCE_LABEL, type KindGroup, type SortKey, kindGroup, pixGroup, resourceKey, sortResources } from '@/utils/transferSort'
-import { RefreshCw } from '@lucide/vue'
+import { SOURCE_LABEL, type KindGroup, kindGroup, pixGroup, resourceKey, sortResources } from '@/utils/transferSort'
+import { initialDefaults, readDefaults, PIX_OPTIONS, SORT_OPTIONS } from '@/utils/searchDefaults'
+import HModal from '@/components/hero/HModal.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import { RefreshCw, SlidersHorizontal } from '@lucide/vue'
 
 /**
  * 一部片的资源面板：每个来源各发一次请求，谁先回来谁先显示（盘搜要好几秒，
@@ -79,10 +82,34 @@ function loadAll(refresh = false) {
   }
 }
 
+// 搜索页切换页签时保持挂载，每次换片再读取用户明确保存的默认值。
+const filters = reactive({ ...initialDefaults })
+const { kind, pix, sortKey, zhOnly } = toRefs(filters)
+const season = ref('')
+const filterOpen = ref(false)
+const moreOpen = ref(false)
+const screen = window.matchMedia('(max-width: 720px)')
+const mobile = ref(screen.matches)
+function syncLayout() {
+  mobile.value = screen.matches
+  filterOpen.value = false
+  moreOpen.value = false
+}
+screen.addEventListener('change', syncLayout)
+onUnmounted(() => screen.removeEventListener('change', syncLayout))
+const disabledCount = computed(() => props.sources.filter(s => !s.enabled).length)
+const visibleSources = computed(() =>
+  mobile.value && !moreOpen.value ? props.sources.filter(s => s.enabled) : props.sources,
+)
+
 watch(
   () => [props.query.tmdb_id, props.query.type, props.query.title] as const,
   () => {
+    Object.assign(filters, readDefaults())
     rowState.value = {}
+    season.value = ''
+    filterOpen.value = false
+    moreOpen.value = false
     onlySource.value = ''
     loadAll()
   },
@@ -121,11 +148,6 @@ const allItems = computed(() => {
 })
 
 // ---- 筛选 ----
-const kind = ref<KindGroup | 'all'>('all')
-const pix = ref<'all' | '4k' | '1080' | 'other'>('all')
-const season = ref('')
-const zhOnly = ref(false)
-const sortKey = ref<SortKey>('recommend')
 const showIrrelevant = ref(false)
 
 const isTv = computed(() => props.query.type === 'tv')
@@ -168,18 +190,12 @@ const kindOptions = computed(() => {
     { label: `磁力 / ed2k ${n('download')}`, value: 'download' as const },
   ]
 })
-const PIX_OPTIONS = [
-  { label: '全部', value: 'all' as const },
-  { label: '4K', value: '4k' as const },
-  { label: '1080P', value: '1080' as const },
-  { label: '其他', value: 'other' as const },
-]
-const SORT_OPTIONS = [
-  { label: '推荐排序', value: 'recommend' as const },
-  { label: '体积从大到小', value: 'size' as const },
-  { label: '最新发布', value: 'time' as const },
-  { label: '做种最多', value: 'seeds' as const },
-]
+const summary = computed(() => [
+  kind.value === 'download' ? '磁力 / ed2k' : kind.value === 'share115' ? '115 分享' : '',
+  pix.value !== 'all' && PIX_OPTIONS.find(o => o.value === pix.value)?.label,
+  zhOnly.value && '只看中字',
+  sortKey.value !== 'recommend' && SORT_OPTIONS.find(o => o.value === sortKey.value)?.label,
+].filter(Boolean).join(' · '))
 
 function toggleSource(key: SourceKey) {
   onlySource.value = onlySource.value === key ? '' : key
@@ -292,77 +308,91 @@ async function act(it: ResourceItem, strm = false) {
 </script>
 
 <template>
-  <div class="panel">
-    <div class="src-bar">
-      <HTooltip v-for="s in sources" :key="s.key" :content="sourceHint(s)">
-        <button
-          type="button"
-          class="src"
-          :class="[perSource[s.key]?.status, { on: onlySource === s.key }]"
-          @click="onSourceClick(s)"
-        >
-          <HSpinner v-if="perSource[s.key]?.status === 'loading'" size="sm" />
-          <span v-else class="dot" />
-          {{ s.label }}
-          <b v-if="perSource[s.key]?.status === 'ok'">{{ countOf(s.key) }}</b>
-          <span v-else-if="perSource[s.key]?.status === 'error'" class="src-sub">失败，点击重试</span>
-          <span v-else-if="perSource[s.key]?.status === 'unavailable'" class="src-sub">未配置</span>
-          <span v-else-if="perSource[s.key]?.status === 'off'" class="src-sub">已关闭</span>
-        </button>
-      </HTooltip>
+  <SectionCard title="各站资源">
+    <template v-if="mobile" #extra>
       <HButton variant="ghost" size="sm" class="refresh" :disabled="loadingCount > 0" @click="loadAll(true)">
         <template #icon><RefreshCw :size="13" /></template>
         {{ loadingCount ? '搜索中…' : '重新搜索' }}
       </HButton>
-    </div>
-
-    <!-- 触屏上没有悬停提示：来源的说明与失败原因要直接写出来 -->
-    <template v-for="n in notes" :key="n.key">
-      <details v-if="n.err" class="note">
-        <summary>{{ n.label }}暂时不可用，点击上方来源重试 · 查看详情</summary>
-        <div class="failure-detail">{{ n.text }}</div>
-      </details>
-      <p v-else class="note">{{ n.text }}</p>
     </template>
-
-    <div class="filters">
-      <HSegmented v-model="kind" size="sm" :options="kindOptions" aria-label="资源类型" />
-      <HSegmented v-model="pix" size="sm" :options="PIX_OPTIONS" aria-label="分辨率" />
-      <div v-if="isTv && seasonOptions.length > 1" class="w-season">
-        <HSelect v-model="season" :options="seasonOptions" aria-label="季" />
+    <div class="panel">
+      <div class="src-bar">
+        <HTooltip v-for="s in visibleSources" :key="s.key" :content="sourceHint(s)">
+          <button
+            type="button"
+            class="src"
+            :class="[perSource[s.key]?.status, { on: onlySource === s.key }]"
+            @click="onSourceClick(s)"
+          >
+            <HSpinner v-if="perSource[s.key]?.status === 'loading'" size="sm" />
+            <span v-else class="dot" />
+            {{ s.label }}
+            <b v-if="perSource[s.key]?.status === 'ok'">{{ countOf(s.key) }}</b>
+            <span v-else-if="perSource[s.key]?.status === 'error'" class="src-sub">失败，点击重试</span>
+            <span v-else-if="perSource[s.key]?.status === 'unavailable'" class="src-sub">未配置</span>
+            <span v-else-if="perSource[s.key]?.status === 'off'" class="src-sub">已关闭</span>
+          </button>
+        </HTooltip>
+        <HButton v-if="mobile && disabledCount" size="sm" variant="ghost" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">
+          {{ moreOpen ? '收起' : '更多 ' + disabledCount }} {{ moreOpen ? '▴' : '▾' }}
+        </HButton>
+        <HButton v-if="!mobile" variant="ghost" size="sm" class="refresh" :disabled="loadingCount > 0" @click="loadAll(true)">
+          <template #icon><RefreshCw :size="13" /></template>
+          {{ loadingCount ? '搜索中…' : '重新搜索' }}
+        </HButton>
       </div>
-      <label class="zh">
-        <HSwitch v-model="zhOnly" size="sm" aria-label="只看中字" />
-        只看中字
-      </label>
-      <div class="w-sort">
-        <HSelect v-model="sortKey" :options="SORT_OPTIONS" aria-label="排序" />
+
+      <!-- 触屏上没有悬停提示：来源的说明与失败原因要直接写出来 -->
+      <template v-for="n in notes" :key="n.key">
+        <details v-if="n.err" class="note">
+          <summary>{{ n.label }}暂时不可用，点击上方来源重试 · 查看详情</summary>
+          <div class="failure-detail">{{ n.text }}</div>
+        </details>
+        <p v-else class="note">{{ n.text }}</p>
+      </template>
+
+      <div class="filters">
+        <template v-if="mobile">
+          <HButton size="sm" :variant="summary ? 'secondary' : 'ghost'" @click="filterOpen = true">
+            <template #icon><SlidersHorizontal :size="15" /></template>
+            筛选
+          </HButton>
+          <button v-if="summary" type="button" class="summary" @click="filterOpen = true">{{ summary }}</button>
+          <div v-if="isTv && seasonOptions.length > 1" class="w-season">
+            <HSelect v-model="season" :options="seasonOptions" aria-label="季" />
+          </div>
+        </template>
+        <component
+          :is="mobile ? HModal : 'div'"
+          v-bind="mobile ? { title: '资源筛选', show: filterOpen, description: '仅对本次搜索生效。默认值可在「搜索设置」中修改。' } : { class: 'inline-controls' }"
+          @update:show="filterOpen = $event"
+        >
+          <div :class="mobile ? 'sheet-controls' : 'inline-controls'">
+            <strong v-if="mobile">资源类型</strong>
+            <HSegmented v-model="kind" size="sm" :options="kindOptions" aria-label="资源类型" />
+            <strong v-if="mobile">清晰度</strong>
+            <HSegmented v-model="pix" size="sm" :options="PIX_OPTIONS" aria-label="分辨率" />
+            <div v-if="!mobile && isTv && seasonOptions.length > 1" class="w-season">
+              <HSelect v-model="season" :options="seasonOptions" aria-label="季" />
+            </div>
+            <label class="zh">
+              <HSwitch v-model="zhOnly" size="sm" aria-label="只看中字" />
+              只看中字
+            </label>
+            <div class="w-sort">
+              <HSelect v-model="sortKey" :options="SORT_OPTIONS" aria-label="排序" />
+            </div>
+          </div>
+          <template v-if="mobile" #footer>
+            <HButton @click="filterOpen = false">显示 {{ relevantList.length }} 条资源</HButton>
+          </template>
+        </component>
+        <SubdirPicker class="w-subdir" />
       </div>
-      <SubdirPicker class="w-subdir" />
-    </div>
 
-    <div class="list">
-      <ResourceRow
-        v-for="it in relevantList"
-        :key="resourceKey(it)"
-        :item="it"
-        :state="rowState[resourceKey(it)]"
-        @act="act(it)"
-        :strm="shareStrm.enabled.value"
-        @strm="act(it, true)"
-      />
-      <div v-if="!relevantList.length && loadingCount" class="state"><HSpinner size="sm" /><span>各来源搜索中…</span></div>
-      <EmptyState
-        v-else-if="!relevantList.length"
-        :text="allItems.length ? '没有符合筛选条件、且片名对得上的资源' : '各来源都没有搜到资源'"
-      />
-
-      <button v-if="irrelevantList.length" type="button" class="more" @click="showIrrelevant = !showIrrelevant">
-        {{ showIrrelevant ? '收起' : '另有' }} {{ irrelevantList.length }} 条片名对不上的结果{{ showIrrelevant ? '' : '，展开看看' }}
-      </button>
-      <template v-if="showIrrelevant">
+      <div class="list">
         <ResourceRow
-          v-for="it in irrelevantList"
+          v-for="it in relevantList"
           :key="resourceKey(it)"
           :item="it"
           :state="rowState[resourceKey(it)]"
@@ -370,9 +400,29 @@ async function act(it: ResourceItem, strm = false) {
           :strm="shareStrm.enabled.value"
           @strm="act(it, true)"
         />
-      </template>
+        <div v-if="!relevantList.length && loadingCount" class="state"><HSpinner size="sm" /><span>各来源搜索中…</span></div>
+        <EmptyState
+          v-else-if="!relevantList.length"
+          :text="allItems.length ? '没有符合筛选条件、且片名对得上的资源' : '各来源都没有搜到资源'"
+        />
+
+        <button v-if="irrelevantList.length" type="button" class="more" @click="showIrrelevant = !showIrrelevant">
+          {{ showIrrelevant ? '收起' : '另有' }} {{ irrelevantList.length }} 条片名对不上的结果{{ showIrrelevant ? '' : '，展开看看' }}
+        </button>
+        <template v-if="showIrrelevant">
+          <ResourceRow
+            v-for="it in irrelevantList"
+            :key="resourceKey(it)"
+            :item="it"
+            :state="rowState[resourceKey(it)]"
+            @act="act(it)"
+            :strm="shareStrm.enabled.value"
+            @strm="act(it, true)"
+          />
+        </template>
+      </div>
     </div>
-  </div>
+  </SectionCard>
 </template>
 
 <style scoped>
@@ -498,12 +548,29 @@ async function act(it: ResourceItem, strm = false) {
 .more:hover {
   text-decoration: underline;
 }
+.inline-controls { display: contents; }
+.sheet-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sheet-controls .w-sort { width: 100%; }
+.summary {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  color: var(--accent);
+  font-size: 13px;
+}
 @media (max-width: 720px) {
-  .w-sort {
-    margin-left: 0;
+  .src-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 3px;
   }
-  .refresh {
-    margin-left: 0;
-  }
+  .src-bar > * { flex-shrink: 0; white-space: nowrap; }
+  .w-season { margin-left: auto; flex: 0 0 104px; }
+  .filters { gap: 6px; flex-wrap: nowrap; }
+  .summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 </style>
