@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -78,6 +79,9 @@ func TestGyLinkedSearch(t *testing.T) {
 	r, err := gyResSearch(nil, q)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(r.Note, "站内关联 2 季") {
+		t.Fatal(r.Note)
 	}
 	items := resNormalize(q, r.Items)
 	if len(items) != 2 || items[0].Tags.Season != "S01" || items[1].Tags.Season != "S02" || !items[1].Relevant {

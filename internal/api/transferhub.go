@@ -184,6 +184,10 @@ func gyReady() string {
 	return ""
 }
 
+func gyLogSeasonDetail(t gyTitle, season string, d *gyDetail, n int) {
+	log.Printf("[观影分季] %s/%s %s 接口码=%d 磁力=%d 网盘=%d 解析=%d", t.D, t.ID, season, d.Code, len(d.Downlist.List.M), len(d.Panlist.URL), n)
+}
+
 func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 	if q.TmdbID == 0 {
 		return gyResSearchKeyword(q)
@@ -223,6 +227,13 @@ func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 			note += "，季数列表读取失败，已按片名匹配"
 		}
 		seasons := gySeasonOptions(page, *t)
+		// 只记录站内条目编号和数量，避免把登录信息或分享链接写入日志。
+		raw, hasDetail := gyObjJSON(page, "d")
+		log.Printf("[观影分季] %s/%s 详情请求成功=%t 详情数据=%t 分季字段=%t 识别=%v", t.D, t.ID, pageErr == nil, hasDetail, strings.Contains(raw, `"xle"`), seasons)
+		if len(seasons) > 0 {
+			note += fmt.Sprintf("，站内关联 %d 季", len(seasons))
+		}
+		gyLogSeasonDetail(*t, seasons[t.ID], d, len(out))
 		for i := range out {
 			out[i].gySeason = seasons[t.ID]
 		}
@@ -238,9 +249,11 @@ func gyResSearch(h *Handler, q resQuery) (resResult, error) {
 			extra = append(extra, seasonEntry{candidate.ID, candidate.Title, candidate.Year, func() ([]ResourceItem, error) {
 				detail, err := gyFetchDetail(candidate)
 				if err != nil {
+					log.Printf("[观影分季] %s/%s %s 资源请求失败或响应无法解析", candidate.D, candidate.ID, seasons[candidate.ID])
 					return nil, err
 				}
 				items := gyDetailItems(detail)
+				gyLogSeasonDetail(candidate, seasons[candidate.ID], detail, len(items))
 				for i := range items {
 					items[i].gySeason = seasons[candidate.ID]
 				}
@@ -965,6 +978,9 @@ func searchResources(h *Handler, key string, q resQuery, refresh bool) (resResul
 		e, ok := resCache[ck]
 		resCacheMu.Unlock()
 		if ok && time.Since(e.at) < resCacheTTL {
+			if key == "gy" && q.multiSeason {
+				log.Printf("[观影分季] TMDB=%d 命中缓存，返回 %d 条", q.TmdbID, len(e.r.Items))
+			}
 			r := resResult{Items: append([]ResourceItem(nil), e.r.Items...), Note: e.r.Note}
 			resMarkSubmitted(h.DB, r.Items) // 提交状态每次现查：刚提交完回来要能看到
 			return r, nil
@@ -975,7 +991,19 @@ func searchResources(h *Handler, key string, q resQuery, refresh bool) (resResul
 	if err != nil {
 		return resResult{}, err
 	}
+	before := len(r.Items)
 	r.Items = resNormalize(q, r.Items)
+	if key == "gy" && q.multiSeason {
+		counts := map[string]int{}
+		for _, it := range r.Items {
+			season := it.Tags.Season
+			if season == "" {
+				season = "未标季"
+			}
+			counts[season]++
+		}
+		log.Printf("[观影分季] TMDB=%d 去重后=%d 过滤后=%d 返回=%v", q.TmdbID, before, len(r.Items), counts)
+	}
 	resSortDefault(r.Items)
 	resCacheMu.Lock()
 	if len(resCache) > 200 {
