@@ -510,6 +510,14 @@ async function act(it: ResourceItem, strm = false) {
   align-items: center;
   gap: 8px 12px;
 }
+/* 同时覆盖 HeroUI 外层和触发器的 160px 最小宽度，避免越过卡片内边距。 */
+.w-sort :deep(.select),
+.w-sort :deep(.h-select-trigger),
+.w-season :deep(.select),
+.w-season :deep(.h-select-trigger) {
+  min-width: 0;
+  width: 100%;
+}
 .w-season {
   width: 110px;
 }
@@ -585,11 +593,6 @@ async function act(it: ResourceItem, strm = false) {
   .src-bar > * { flex-shrink: 0; white-space: nowrap; }
   .resources :deep(.section-head) { align-items: center; flex-wrap: nowrap; }
   .w-season { margin-left: auto; flex: 0 0 88px; min-width: 0; }
-  /* HeroUI 的选择框和触发器各有最小宽度，窄屏需要同时解除。 */
-  .w-season :deep(.select), .w-season :deep(.h-select-trigger) {
-    min-width: 0;
-    width: 100%;
-  }
   .w-season :deep(.h-select-trigger) { padding-inline: 8px; font-size: 13px; }
   .filters { gap: 6px; flex-wrap: nowrap; }
 }
