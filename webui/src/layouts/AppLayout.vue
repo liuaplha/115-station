@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { LogOut, Menu, Search, ScrollText, UserRound } from '@lucide/vue'
-import HModal from '@/components/hero/HModal.vue'
-import SearchTab from '@/pages/transfer/SearchTab.vue'
-import SubDetailHost from '@/components/subscribe/SubDetailHost.vue'
+import { LogOut, Menu, ScrollText, UserRound } from '@lucide/vue'
 import AppSidebar from './AppSidebar.vue'
 import MobileTabBar from './MobileTabBar.vue'
 import AppBackdrop from './AppBackdrop.vue'
@@ -23,14 +20,6 @@ import { systemApi } from '@/api'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-
-const searchOpen = ref(false)
-const stopSearchNavigation = router.afterEach((to, from, failure) => {
-  // 订阅详情会同步 sub 参数，关掉详情后仍留在搜索结果。
-  if (to.name === 'media-transfer' && from.name === to.name && to.query.sub !== from.query.sub && to.query.tab === from.query.tab) return
-  if (!failure || to.fullPath === from.fullPath) searchOpen.value = false
-})
-onUnmounted(stopSearchNavigation)
 
 const drawerOpen = ref(false)
 const editingTabs = ref(false)
@@ -137,11 +126,6 @@ function onAccount(key: string) {
         </div>
 
         <div class="actions">
-          <HTooltip content="搜索电影、剧集" side="bottom">
-            <HButton variant="ghost" icon-only aria-label="搜索电影、剧集" @click="searchOpen = true">
-              <Search :size="19" />
-            </HButton>
-          </HTooltip>
           <TaskQueuePanel />
 
           <HTooltip content="实时日志" side="bottom">
@@ -169,11 +153,6 @@ function onAccount(key: string) {
         </RouterView>
       </main>
     </div>
-
-    <HModal v-model:show="searchOpen" centered close-on-blank title="搜索电影、剧集" width="960px">
-      <SearchTab compact />
-    </HModal>
-    <SubDetailHost />
 
     <!-- 手机底部导航（≤720px 显示），「更多」打开同一个侧栏抽屉 -->
     <MobileTabBar v-model:editing="editingTabs" class="tabbar-mobile" @more="drawerOpen = true" />

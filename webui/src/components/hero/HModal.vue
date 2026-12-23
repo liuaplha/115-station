@@ -29,7 +29,6 @@ const props = withDefaults(
     persistent?: boolean
     /** 全屏容器会接住面板外的点击，允许轻量弹窗在此关闭。 */
     closeOnBlank?: boolean
-    centered?: boolean
     /**
      * 压在其他浮层之上（确认框用）。浮层 z-index 都一样时按 DOM 顺序叠放，而 Portal 的落点在组件
      * 挂载时就定了：App 一启动就挂上的确认框排在后来打开的抽屉 / 弹窗前面，会被它们的遮罩盖住
@@ -56,14 +55,14 @@ const dialogStyle = computed(() => ({ maxWidth: props.width }))
       <DialogContent
         class="modal__container h-modal-container"
         :class="top && 'h-modal--top'"
-        :data-placement="centered ? 'center' : 'auto'"
+        data-placement="auto"
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         @click.self="closeOnBlank && !persistent && (open = false)"
         @pointer-down-outside="(e) => persistent && e.preventDefault()"
         @interact-outside="(e) => persistent && e.preventDefault()"
         @close-auto-focus="(e) => !returnFocus && e.preventDefault()"
       >
-        <div class="modal__dialog modal__dialog--scroll-inside h-modal-dialog" :data-placement="centered ? 'center' : 'auto'" :style="dialogStyle">
+        <div class="modal__dialog modal__dialog--scroll-inside h-modal-dialog" data-placement="auto" :style="dialogStyle">
           <header v-if="title || $slots.header" class="modal__header h-modal-header">
             <slot name="header">
               <DialogTitle class="modal__heading h-modal-title">{{ title }}</DialogTitle>
@@ -130,19 +129,11 @@ const dialogStyle = computed(() => ({ maxWidth: props.width }))
 
 /* 手机：底部抽屉——去掉下方圆角并吃掉安全区，按钮不被 Home 条挡住 */
 @media (max-width: 639px) {
-  .h-modal-container[data-placement="center"] {
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-  }
-  .h-modal-container[data-placement="center"][data-state="open"] {
-    --tw-enter-translate-y: 0;
-  }
-  .h-modal-container[data-placement="auto"] {
+  .h-modal-container {
     padding: 0;
     padding-top: 24px;
   }
-  .h-modal-dialog[data-placement="auto"] {
+  .h-modal-dialog {
     max-width: none !important;
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;

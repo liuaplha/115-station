@@ -5,7 +5,7 @@ import { useSubscriptions } from '@/composables/subscriptions'
 import SubDetail from './SubDetail.vue'
 import SubscribeDialog from './SubscribeDialog.vue'
 
-// 发现页与全局搜片共用订阅详情，避免同时打开两个抽屉。
+// 找资源和订阅页签共用订阅详情，避免同时打开两个抽屉。
 const subs = useSubscriptions()
 const editing = ref<Subscription | null>(null)
 const editOpen = ref(false)

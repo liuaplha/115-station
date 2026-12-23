@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import HTabs from '@/components/hero/HTabs.vue'
 import SearchSettings from './transfer/SearchSettings.vue'
+import SubDetailHost from '@/components/subscribe/SubDetailHost.vue'
 import SearchTab from './transfer/SearchTab.vue'
 import SubsTab from './transfer/SubsTab.vue'
 import LinkTab from './transfer/LinkTab.vue'
@@ -82,5 +83,6 @@ onBeforeUnmount(() => {
     <SettingsTab v-if="tab === 'sources'" part="sources" />
     <SearchSettings v-if="tab === 'search-settings'" />
     <SettingsTab v-if="tab === 'subset'" part="subs" />
+    <SubDetailHost />
   </div>
 </template>

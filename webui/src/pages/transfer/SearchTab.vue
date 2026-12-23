@@ -27,7 +27,6 @@ import { useTransferSources } from '@/composables/transferSources'
 import { parseLinks, pendingLinkText } from '@/composables/transferLinks'
 import { useFeedback } from '@/composables/useFeedback'
 
-const props = defineProps<{ compact?: boolean }>()
 const router = useRouter()
 const route = useRoute()
 const { message } = useFeedback()
@@ -102,16 +101,14 @@ function snapshot() {
 const historyViews = new Map<string, ReturnType<typeof snapshot>>()
 // 刷新后旧序号没有对应的内存快照，回到发现首页。
 onMounted(() => {
-  if (!props.compact && route.query.view) void router.replace({ query: { ...route.query, view: undefined } })
+  if (route.query.view) void router.replace({ query: { ...route.query, view: undefined } })
 })
 let viewId = Number(route.query.view) || 0
 let navigating = false
 function remember() {
-  if (props.compact) return
   historyViews.set(String(route.query.view ?? ''), snapshot())
 }
 function visit(replace = false) {
-  if (props.compact) return
   const view = String(++viewId)
   historyViews.set(view, { ...snapshot(), y: 0 })
   if (historyViews.size > 40) historyViews.delete([...historyViews.keys()].find(k => k !== '')!)
@@ -125,7 +122,7 @@ function openList(key: string) {
   visit()
 }
 watch(() => route.query.view, key => {
-  if (props.compact || navigating || route.name !== 'media-transfer') return
+  if (navigating || route.name !== 'media-transfer') return
   const saved = historyViews.get(String(key ?? ''))
   if (!saved) {
     leaveList()
@@ -222,9 +219,6 @@ function selection(c: TmdbCandidate) {
 // ---- 订阅：选定影片后可以直接订阅，订阅过的显示进度、点了在原地打开详情抽屉 ----
 // 订阅过没有直接看页面上那份订阅列表：抽屉里取消订阅、改状态都会刷新它，这里跟着变
 const subs = useSubscriptions()
-onMounted(() => {
-  if (props.compact) void subs.load()
-})
 const sub = computed(() => {
   const c = selected.value?.cand
   return c ? subs.findSub(c.id, c.media_type) : null
@@ -258,7 +252,7 @@ const returnsToPicker = computed(() =>
 )
 
 function back() {
-  if (!props.compact && route.query.view && historyViews.has(String(route.query.view))) {
+  if (route.query.view && historyViews.has(String(route.query.view))) {
     router.back()
     return
   }
@@ -287,7 +281,6 @@ function leaveList() {
   toDiscover()
 }
 watch(discoveryHomeRequest, () => {
-  if (props.compact) return
   historyViews.clear()
   leaveList()
   window.scrollTo({ top: 0, behavior: 'instant' })
@@ -310,7 +303,7 @@ const selOwned = computed(() => {
   <div class="stack">
     <!-- 发现首页时搜索框嵌在横幅里，其余时候单独一行；同一个 v-model，切过去输入不丢 -->
     <SearchBar
-      v-if="compact || stage !== 'idle' || browse"
+      v-if="stage !== 'idle' || browse"
       v-model="input"
       :busy="busy"
       :looks-like-link="looksLikeLink"
@@ -322,7 +315,7 @@ const selOwned = computed(() => {
     />
 
     <!-- 发现页用 v-show 保活：点进一部再「换一部」回来，滑到的位置、翻到的页数还在 -->
-    <div v-if="!compact" v-show="stage === 'idle'">
+    <div v-show="stage === 'idle'">
       <div v-show="!browse" class="stack">
         <HTabs v-model="source" :items="sourceOptions" />
         <DiscoverHome :key="source" :source="source" @search="searchDouban" @pick="(c) => pick(c, 'idle')" @browse="openList">
@@ -350,7 +343,7 @@ const selOwned = computed(() => {
 
     <SectionCard v-if="stage === 'pick'">
       <div class="stack">
-        <HButton v-if="!compact" variant="tertiary" size="sm" class="hs-back" @click="back">
+        <HButton variant="tertiary" size="sm" class="hs-back" @click="back">
           <template #icon><ArrowLeft :size="15" /></template>
           换一部
         </HButton>
@@ -377,7 +370,7 @@ const selOwned = computed(() => {
         <div class="hs-scrim" aria-hidden="true" />
         <div class="hs-inner">
           <div class="hs-nav">
-            <HButton v-if="returnsToPicker && !compact" variant="tertiary" size="sm" class="hs-back" @click="returnHome">
+            <HButton v-if="returnsToPicker" variant="tertiary" size="sm" class="hs-back" @click="returnHome">
               <template #icon><Compass :size="15" /></template>
               返回发现
             </HButton>
