@@ -15,6 +15,7 @@ import { useSubscriptions } from '@/composables/subscriptions'
  * 点海报 = 选定这部去各站找资源；右上角是一键订阅（订过的常亮，点了打开订阅详情）。
  */
 const props = defineProps<{
+  deferPoster?: boolean
   item: T
   owned?: OwnedInfo
   /** 榜单行里的名次（1 起），只给前十名显示 */
@@ -73,7 +74,9 @@ const voteTone = computed(() => {
   <div ref="card" class="pc">
     <button type="button" class="pc-main" :aria-label="`${item.title}，去找资源`" @click="emit('pick', item)">
       <div class="pc-frame">
+        <div v-if="deferPoster" class="pc-poster" aria-hidden="true" />
         <PosterImage
+          v-else
           class="pc-poster"
           :src="typeof item.id === 'string' ? item.poster : item.poster ? resourcesApi.tmdbImageUrl(item.poster, 'w342') : null"
           :alt="item.title"
@@ -332,6 +335,12 @@ const voteTone = computed(() => {
   .pc-poster :deep(img),
   .pc-sub {
     transition: none;
+  }
+}
+@media (max-width: 720px) {
+  .row-item .pc-vote,
+  .row-item .pc-sub {
+    backdrop-filter: none;
   }
 }
 </style>

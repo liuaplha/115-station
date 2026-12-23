@@ -36,20 +36,47 @@ watch(idx, (i) => {
   seen.value.add((i + 1) % Math.max(1, props.items.length))
 })
 
+const spot = ref<HTMLElement>()
+const visible = ref(true)
+const screen = window.matchMedia('(max-width: 720px)')
+const highDensity = window.devicePixelRatio > 2
+const mobile = ref(screen.matches)
+function resize() {
+  mobile.value = screen.matches
+}
+// 手机上只保留前后相邻的图，回滑和循环切换都能命中。
+function keepImage(i: number) {
+  if (!mobile.value) return seen.value.has(i)
+  const distance = Math.abs(i - idx.value)
+  return distance <= 1 || distance === props.items.length - 1 && seen.value.has(i)
+}
+let observer: IntersectionObserver | undefined
 const INTERVAL = 8000
 const hovering = ref(false)
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 let timer: number | undefined
 function restart() {
   clearInterval(timer)
-  if (reduced) return
+  if (reduced || !visible.value) return
   timer = window.setInterval(() => {
     if (hovering.value || document.hidden || props.items.length < 2) return
     idx.value = (idx.value + 1) % props.items.length
   }, INTERVAL)
 }
-onMounted(restart)
-onUnmounted(() => clearInterval(timer))
+watch(visible, restart)
+onMounted(() => {
+  screen.addEventListener('change', resize)
+  if (spot.value && 'IntersectionObserver' in window) {
+    observer = new IntersectionObserver(([entry]) => { visible.value = entry.isIntersecting })
+    observer.observe(spot.value)
+  }
+  restart()
+})
+onUnmounted(() => {
+  observer?.disconnect()
+  screen.removeEventListener('change', resize)
+  clearInterval(timer)
+})
 function go(d: number) {
   const n = props.items.length
   if (n < 2) return
@@ -95,7 +122,9 @@ const poster = computed(() => {
 
 <template>
   <section
+    ref="spot"
     class="spot on-dark"
+    :class="{ offscreen: !visible }"
     aria-roledescription="carousel"
     :aria-label="headline"
     @mouseenter="hovering = true"
@@ -105,7 +134,7 @@ const poster = computed(() => {
   >
     <div class="spot-bg" aria-hidden="true">
       <div v-for="(it, i) in items" :key="`${it.media_type}-${it.id}`" class="bg" :class="{ on: i === idx }">
-        <img v-if="seen.has(i) && it.backdrop" :src="img(it.backdrop, 'w1280')!" alt="" decoding="async" />
+        <img v-if="keepImage(i) && it.backdrop" :src="img(it.backdrop, mobile && !highDensity ? 'w780' : 'w1280')!" alt="" decoding="async" />
       </div>
       <div class="glow" />
     </div>
@@ -183,7 +212,7 @@ const poster = computed(() => {
             :aria-label="it.title"
             @click="pickDot(i)"
           >
-            <span class="dot-fill" :style="{ animationDuration: INTERVAL + 'ms' }" />
+            <span :key="Number(visible)" class="dot-fill" :style="{ animationDuration: INTERVAL + 'ms' }" />
           </button>
         </div>
         <div class="arrows">
@@ -552,6 +581,15 @@ const poster = computed(() => {
     -webkit-line-clamp: 2;
     line-clamp: 2;
     font-size: 13px;
+  }
+}
+.spot.offscreen .bg img,
+.spot.offscreen .dot-live,
+.spot.offscreen .dot-fill { animation-play-state: paused; }
+@media (max-width: 720px) {
+  .actions .button--tertiary {
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
   }
 }
 </style>

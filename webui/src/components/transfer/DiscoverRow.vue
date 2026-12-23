@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import PosterCard from '@/components/transfer/PosterCard.vue'
 import { resourcesApi, transferApi } from '@/api'
@@ -67,12 +67,38 @@ onMounted(() => {
   )
   if (root.value) io.observe(root.value)
 })
-onBeforeUnmount(() => io?.disconnect())
+// 横向只预取相邻两张。保留全部卡位，快速滑动时滚动宽度不会变化。
+const canObserve = 'IntersectionObserver' in window
+const narrow = window.matchMedia('(max-width: 720px)')
+const mobile = ref(narrow.matches)
+const nearby = ref(new Set<number>())
+function resize() {
+  mobile.value = narrow.matches
+  onScroll()
+}
+onMounted(() => narrow.addEventListener('change', resize))
+watch([state, mobile], (_, __, cleanup) => {
+  if (!mobile.value || state.value !== 'ready' || !track.value || !canObserve) return
+  const posters = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue
+      nearby.value.add(Number((entry.target as HTMLElement).dataset.index))
+      posters.unobserve(entry.target)
+    }
+  }, { root: track.value, rootMargin: '0px 244px' })
+  track.value.querySelectorAll('[data-index]').forEach(el => posters.observe(el))
+  cleanup(() => posters.disconnect())
+}, { flush: 'post' })
+onBeforeUnmount(() => {
+  io?.disconnect()
+  narrow.removeEventListener('change', resize)
+})
 
 // ---- 左右翻：一次翻大半屏，箭头到头了就灰掉 ----
 const atStart = ref(true)
 const atEnd = ref(false)
 function onScroll() {
+  if (mobile.value) return
   const el = track.value
   if (!el) return
   atStart.value = el.scrollLeft < 8
@@ -110,6 +136,8 @@ function page(dir: 1 | -1) {
             v-for="(it, i) in items"
             :key="`${it.media_type}-${it.id}`"
             class="row-item"
+            :data-index="i"
+            :defer-poster="mobile && i >= 5 && !nearby.has(i) && canObserve"
             :item="it"
             :owned="owned[`${it.media_type}:${it.id}`]"
             :rank="ranked ? i + 1 : undefined"
@@ -256,6 +284,7 @@ function page(dir: 1 | -1) {
 }
 @media (max-width: 720px) {
   .row-track {
+    scroll-snap-type: none;
     grid-auto-columns: 112px;
     gap: 10px;
   }

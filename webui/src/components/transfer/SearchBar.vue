@@ -205,4 +205,10 @@ const emit = defineEmits<{ go: []; toLink: []; folder: [] }>()
     font-size: 14px;
   }
 }
+@media (max-width: 720px) {
+  .overlay .sb-pill {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+}
 </style>

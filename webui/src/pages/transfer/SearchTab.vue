@@ -363,7 +363,15 @@ const selOwned = computed(() => {
       <!-- 选定影片的头图：背景图铺底（没有就拿海报放大虚化），海报 + 片名 + 简介 + 订阅 -->
       <section class="hero-sel on-dark">
         <div class="hs-bg" aria-hidden="true">
-          <img v-if="selected.cand?.backdrop" class="hs-img" :src="img(selected.cand.backdrop, 'w1280')!" alt="" />
+          <img
+            v-if="selected.cand?.backdrop"
+            class="hs-img"
+            decoding="async"
+            :srcset="img(selected.cand.backdrop, 'w780') + ' 780w, ' + img(selected.cand.backdrop, 'w1280') + ' 1280w'"
+            sizes="(max-width: 720px) 100vw, 1280px"
+            :src="img(selected.cand.backdrop, 'w1280')!"
+            alt=""
+          />
           <img v-else-if="selected.cand?.poster" class="hs-blur" :src="img(selected.cand.poster, 'w342')!" alt="" />
         </div>
         <div class="hs-scrim" aria-hidden="true" />
@@ -610,6 +618,12 @@ const selOwned = computed(() => {
     -webkit-line-clamp: 3;
     line-clamp: 3;
     font-size: 13px;
+  }
+}
+@media (max-width: 720px) {
+  .hs-back, .hs-actions .button--tertiary {
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
   }
 }
 </style>

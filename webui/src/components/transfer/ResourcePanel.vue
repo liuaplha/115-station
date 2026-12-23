@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch, toRefs } from 'vue'
 import { useRouter } from 'vue-router'
+import MobileBatch from '@/components/transfer/MobileBatch.vue'
 import HButton from '@/components/hero/HButton.vue'
 import HSegmented from '@/components/hero/HSegmented.vue'
 import HSelect from '@/components/hero/HSelect.vue'
@@ -54,21 +55,47 @@ const onlySource = ref<SourceKey | ''>('')
 // 过期请求的结果丢掉：换了一部片之后，上一部片慢吞吞回来的盘搜结果不能混进来
 let generation = 0
 
+// 多个站点在同一帧返回时只重排一次，不等慢站。换片或停用来源后丢弃旧响应。
+let frame = 0
+const pending = new Map<SourceKey, { request: SourceState; result: SourceState }>()
+function publish(key: SourceKey, request: SourceState, result: SourceState) {
+  if (perSource.value[key] !== request) return
+  if (!mobile.value) {
+    perSource.value[key] = result
+    return
+  }
+  pending.set(key, { request, result })
+  if (frame) return
+  frame = requestAnimationFrame(() => {
+    frame = 0
+    for (const [source, entry] of pending) {
+      if (perSource.value[source] === entry.request) perSource.value[source] = entry.result
+    }
+    pending.clear()
+  })
+}
+onUnmounted(() => {
+  generation++
+  cancelAnimationFrame(frame)
+  pending.clear()
+})
+
 async function loadSource(key: SourceKey, gen: number, refresh: boolean) {
   // 同一部片刷新时保留上一批结果；切换影片时 loadAll 会先清空。
   const previous = perSource.value[key]
   perSource.value[key] = refresh && previous?.status === 'ok'
     ? { ...previous, status: 'loading' }
     : { status: 'loading', items: [] }
+  const request = perSource.value[key]
   try {
     const d = await transferApi.resources(key, props.query, refresh)
     if (gen !== generation) return
-    perSource.value[key] = d.unavailable
+    publish(key, request, d.unavailable
       ? { status: 'unavailable', reason: d.unavailable }
-      : { status: 'ok', items: d.items ?? [], note: d.note }
+      : { status: 'ok', items: d.items ?? [], note: d.note })
   } catch (e) {
     if (gen !== generation) return
-    perSource.value[key] = { status: 'error', error: e instanceof Error ? e.message : '搜索失败' }
+    publish(key, request, { status: 'error', error: e instanceof Error ? e.message : '搜索失败' })
   }
 }
 
@@ -168,18 +195,23 @@ function passFilters(it: ResourceItem) {
   return true
 }
 
-const filtered = computed(() =>
-  sortResources(
-    allItems.value.filter((it) => (!onlySource.value || it.source === onlySource.value) && passFilters(it)),
-    sortKey.value,
-  ),
-)
+// 每条资源只过一次筛选，来源计数仍包含未选中的站点。
+const matches = computed(() => {
+  const counts = new Map<SourceKey, number>()
+  const list = allItems.value.filter(it => {
+    if (!passFilters(it)) return false
+    if (it.relevant) counts.set(it.source, (counts.get(it.source) ?? 0) + 1)
+    return !onlySource.value || it.source === onlySource.value
+  })
+  return { counts, list }
+})
+const filtered = computed(() => sortResources(matches.value.list, sortKey.value))
+const batchKey = computed(() => JSON.stringify([props.query.tmdb_id, props.query.title, props.query.type, filters, season.value, onlySource.value]))
 const relevantList = computed(() => filtered.value.filter((it) => it.relevant))
 const irrelevantList = computed(() => filtered.value.filter((it) => !it.relevant))
 
 function countOf(key: SourceKey) {
-  const s = perSource.value[key]
-  return s?.status === 'ok' || s?.status === 'loading' ? s.items.filter((it) => it.relevant && passFilters(it)).length : 0
+  return matches.value.counts.get(key) ?? 0
 }
 
 const kindOptions = computed(() => {
@@ -393,15 +425,17 @@ async function act(it: ResourceItem, strm = false) {
       </div>
 
       <div class="list">
-        <ResourceRow
-          v-for="it in relevantList"
-          :key="resourceKey(it)"
-          :item="it"
-          :state="rowState[resourceKey(it)]"
-          @act="act(it)"
-          :strm="shareStrm.enabled.value"
-          @strm="act(it, true)"
-        />
+        <MobileBatch :key="batchKey" v-slot="{ rows: batch }" :items="relevantList">
+          <ResourceRow
+            v-for="it in batch"
+            :key="resourceKey(it)"
+            :item="it"
+            :state="rowState[resourceKey(it)]"
+            @act="act(it)"
+            :strm="shareStrm.enabled.value"
+            @strm="act(it, true)"
+          />
+        </MobileBatch>
         <div v-if="!relevantList.length && loadingCount" class="state"><HSpinner size="sm" /><span>各来源搜索中…</span></div>
         <EmptyState
           v-else-if="!relevantList.length"
@@ -412,15 +446,17 @@ async function act(it: ResourceItem, strm = false) {
           {{ showIrrelevant ? '收起' : '另有' }} {{ irrelevantList.length }} 条片名对不上的结果{{ showIrrelevant ? '' : '，展开看看' }}
         </button>
         <template v-if="showIrrelevant">
-          <ResourceRow
-            v-for="it in irrelevantList"
-            :key="resourceKey(it)"
-            :item="it"
-            :state="rowState[resourceKey(it)]"
-            @act="act(it)"
-            :strm="shareStrm.enabled.value"
-            @strm="act(it, true)"
-          />
+          <MobileBatch :key="batchKey + '-other'" v-slot="{ rows: batch }" :items="irrelevantList">
+            <ResourceRow
+              v-for="it in batch"
+              :key="resourceKey(it)"
+              :item="it"
+              :state="rowState[resourceKey(it)]"
+              @act="act(it)"
+              :strm="shareStrm.enabled.value"
+              @strm="act(it, true)"
+            />
+          </MobileBatch>
         </template>
       </div>
     </div>

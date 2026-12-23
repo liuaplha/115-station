@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Clapperboard, Plus, Tv } from '@lucide/vue'
+import MobileBatch from '@/components/transfer/MobileBatch.vue'
 import HButton from '@/components/hero/HButton.vue'
 import HChip from '@/components/hero/HChip.vue'
 import HSearchField from '@/components/hero/HSearchField.vue'
@@ -69,34 +70,36 @@ function pct(r: Subscription) {
       :text="rows.length ? '没有符合条件的订阅' : '还没有订阅：在「找资源」里选一部影片，点「订阅」。剧集默认补缺集，转存后自动整理入库'"
     />
     <div v-else class="grid" :class="{ dim: loading }">
-      <button v-for="r in items" :key="r.id" type="button" class="card" :class="`st-${r.state}`" @click="openDetail(r.id)">
-        <div class="poster-wrap">
-          <div class="poster-none">
-            <Tv v-if="r.media_type === 'tv'" :size="28" />
-            <Clapperboard v-else :size="28" />
+      <MobileBatch :key="[filter, keyword].join(':')" v-slot="{ rows: batch }" :items="items">
+        <button v-for="r in batch" :key="r.id" type="button" class="card" :class="`st-${r.state}`" @click="openDetail(r.id)">
+          <div class="poster-wrap">
+            <div class="poster-none">
+              <Tv v-if="r.media_type === 'tv'" :size="28" />
+              <Clapperboard v-else :size="28" />
+            </div>
+            <PosterImage
+              v-if="r.poster_path"
+              class="poster"
+              :src="resourcesApi.tmdbImageUrl(r.poster_path, 'w342')"
+              :alt="r.title"
+            />
+            <HChip v-if="r.state !== 'active'" :color="STATE_TONE[r.state]" variant="primary" size="sm" class="badge">
+              {{ STATE_TEXT[r.state] }}
+            </HChip>
+            <HChip v-else-if="r.running" color="accent" variant="primary" size="sm" class="badge">检查中</HChip>
+            <div class="bar-track"><div class="bar-fill" :style="{ width: `${pct(r)}%` }" /></div>
           </div>
-          <PosterImage
-            v-if="r.poster_path"
-            class="poster"
-            :src="resourcesApi.tmdbImageUrl(r.poster_path, 'w342')"
-            :alt="r.title"
-          />
-          <HChip v-if="r.state !== 'active'" :color="STATE_TONE[r.state]" variant="primary" size="sm" class="badge">
-            {{ STATE_TEXT[r.state] }}
-          </HChip>
-          <HChip v-else-if="r.running" color="accent" variant="primary" size="sm" class="badge">检查中</HChip>
-          <div class="bar-track"><div class="bar-fill" :style="{ width: `${pct(r)}%` }" /></div>
-        </div>
-        <div class="info">
-          <h3 class="name" :title="r.title">{{ r.title }}</h3>
-          <p class="meta">{{ r.year ? `${r.year} · ` : '' }}{{ progress(r) }}</p>
-          <p class="meta">
-            <span v-if="r.missing" class="miss">缺 {{ r.missing }}</span>
-            <span v-if="r.inflight" class="fly">在路上 {{ r.inflight }}</span>
-            <span v-if="!r.missing && !r.inflight" :title="r.last_result">{{ scopeText(r) }}</span>
-          </p>
-        </div>
-      </button>
+          <div class="info">
+            <h3 class="name" :title="r.title">{{ r.title }}</h3>
+            <p class="meta">{{ r.year ? `${r.year} · ` : '' }}{{ progress(r) }}</p>
+            <p class="meta">
+              <span v-if="r.missing" class="miss">缺 {{ r.missing }}</span>
+              <span v-if="r.inflight" class="fly">在路上 {{ r.inflight }}</span>
+              <span v-if="!r.missing && !r.inflight" :title="r.last_result">{{ scopeText(r) }}</span>
+            </p>
+          </div>
+        </button>
+      </MobileBatch>
     </div>
   </div>
 </template>
