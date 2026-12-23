@@ -251,6 +251,38 @@ func exactDoubanMatch(items []tmdbRawItem, q doubanQuery, year string) *manualCa
 	}
 	return found
 }
+
+// 快捷订阅直接使用匹配编号。仅在同年候选唯一时核实别名，不凭片名相似度绑定。
+func matchDouban(items []tmdbRawItem, q doubanQuery, year string, detail func(string, int) (*tmdbDetail, error)) (*manualCand, error) {
+	if exact := exactDoubanMatch(items, q, year); exact != nil || year == "" {
+		return exact, nil
+	}
+	var found *manualCand
+	for _, raw := range items {
+		c := raw.cand(q.Kind)
+		if c.ID <= 0 || c.Year != year {
+			continue
+		}
+		if found != nil && found.ID != c.ID {
+			return nil, nil
+		}
+		found = &c
+	}
+	if found == nil {
+		return nil, nil
+	}
+	d, err := detail(q.Kind, found.ID)
+	if err != nil || d == nil {
+		return nil, err
+	}
+	for _, name := range d.Names {
+		if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(q.Title)) {
+			return found, nil
+		}
+	}
+	return nil, nil
+}
+
 func lookupDouban(ctx context.Context, tc *TmdbClient, q doubanQuery) doubanDetail {
 	n, _ := strconv.ParseUint(q.ID, 10, 64)
 	lock := &detailLocks[n%64]
@@ -289,7 +321,10 @@ func lookupDouban(ctx context.Context, tc *TmdbClient, q doubanQuery) doubanDeta
 	if err != nil || json.Unmarshal(body, &results) != nil {
 		return d
 	}
-	d.Match = exactDoubanMatch(results.Results, q, d.Year)
+	d.Match, err = matchDouban(results.Results, q, d.Year, tc.detailOf)
+	if err != nil {
+		return d
+	} // 临时请求失败时不缓存未匹配结果
 	detailCache.Lock()
 	if len(detailCache.entries) >= 2048 {
 		clear(detailCache.entries)

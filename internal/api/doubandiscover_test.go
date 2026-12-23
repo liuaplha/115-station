@@ -147,3 +147,40 @@ func TestDoubanYearAndMatch(t *testing.T) {
 		t.Fatal("剧集匹配错误")
 	}
 }
+
+func TestDoubanAliasMatch(t *testing.T) {
+	movie := tmdbRawItem{ID: 1, Title: "译名", ReleaseDate: "2026-01-01"}
+	other := tmdbRawItem{ID: 2, Title: "另一部", ReleaseDate: "2026-03-01"}
+	tv := tmdbRawItem{ID: 3, Name: "剧名", FirstAirDate: "2026-02-01"}
+	for _, tc := range []struct {
+		name, kind, title, year string
+		items                   []tmdbRawItem
+		want, calls             int
+	}{
+		{"精确优先", "movie", "译名", "2026", []tmdbRawItem{movie, other}, 1, 0},
+		{"电影别名", "movie", "别名", "2026", []tmdbRawItem{movie, movie}, 1, 1},
+		{"剧集别名", "tv", "别名", "2026", []tmdbRawItem{tv}, 3, 1},
+		{"歧义", "movie", "别名", "2026", []tmdbRawItem{movie, other}, 0, 0},
+		{"年份不符", "movie", "别名", "2025", []tmdbRawItem{movie}, 0, 0},
+		{"无年份", "movie", "别名", "", []tmdbRawItem{movie}, 0, 0},
+		{"仅相似", "movie", "译名2", "2026", []tmdbRawItem{movie}, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			c, err := matchDouban(tc.items, doubanQuery{Kind: tc.kind, Title: tc.title}, tc.year, func(kind string, id int) (*tmdbDetail, error) {
+				calls++
+				if kind != tc.kind || id != tc.items[0].ID {
+					t.Fatal("候选不符")
+				}
+				return &tmdbDetail{Names: []string{"", "别名"}}, nil
+			})
+			got := 0
+			if c != nil {
+				got = c.ID
+			}
+			if err != nil || got != tc.want || calls != tc.calls {
+				t.Fatalf("匹配=%d 请求=%d err=%v", got, calls, err)
+			}
+		})
+	}
+}
